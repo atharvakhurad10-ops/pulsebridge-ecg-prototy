@@ -4,7 +4,7 @@ $Backend = Join-Path $Root 'backend'
 $Frontend = Join-Path $Root 'frontend'
 $Logs = Join-Path $Root 'logs'
 $BackendUrl = 'http://127.0.0.1:8003'
-$FrontendUrl = 'http://127.0.0.1:5173/'
+$FrontendUrl = 'http://localhost:5173/'
 $BackendPidFile = Join-Path $Root '.pulsebridge-backend.pid'
 $FrontendPidFile = Join-Path $Root '.pulsebridge-frontend.pid'
 

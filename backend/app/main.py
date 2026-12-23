@@ -340,12 +340,22 @@ async def ai_report(device_id: str) -> dict:
         packet_age_seconds = max(0.0, (datetime.now(timezone.utc) - datetime.fromisoformat(latest["timestamp"])).total_seconds())
     except (KeyError, TypeError, ValueError):
         packet_age_seconds = None
-    signal = [sample for item in packets for sample in item.get("samples", [])]
+    signal = [float(sample) for item in packets for sample in item.get("samples", [])]
     rate = latest.get("sample_rate_hz") or 500
+    recent_signal = signal[-2500:]
+    signal_summary = None
+    if recent_signal:
+        signal_summary = {
+            "sample_count": len(recent_signal),
+            "min": round(min(recent_signal), 4),
+            "max": round(max(recent_signal), 4),
+            "mean": round(sum(recent_signal) / len(recent_signal), 4),
+            "last_40_samples": [round(value, 4) for value in recent_signal[-40:]],
+        }
     data = {
         "window_seconds_approx": round(len(signal) / rate, 2),
         "sample_rate_hz": rate,
-        "filtered_samples": signal[-2500:],
+        "filtered_ecg_sample_summary": signal_summary,
         "firmware_reported_bpm": latest.get("bpm"),
         "firmware_reported_rr_ms": latest.get("rr_ms"),
         "firmware_reported_quality_score_0_to_100": latest.get("sqi"),
@@ -373,7 +383,7 @@ async def ai_report(device_id: str) -> dict:
         raise HTTPException(status_code=504, detail="AI provider timed out")
     except AIProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
-    return {"text": text, "data_summary": {k: v for k, v in data.items() if k != "filtered_samples"}, "provider_configured": True}
+    return {"text": text, "data_summary": data, "provider_configured": True}
 
 
 @app.post("/api/v1/ai/chat")
