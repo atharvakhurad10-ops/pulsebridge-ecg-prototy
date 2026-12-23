@@ -38,6 +38,8 @@ The app remains local to this computer. Do not expose it or TCP port 8080 to the
 
 The firmware source is in [`hardware/ESP32_ECG_WebStream_Fixed.ino`](hardware/ESP32_ECG_WebStream_Fixed.ino). Upload the appropriate firmware to each board once; sketches run automatically when the boards power up. Re-upload only after changing firmware.
 
+See the complete board-to-board and sensor pin map in [`hardware/wiring.md`](hardware/wiring.md). It covers the AD8232-to-ESP32 connections, ESP32-to-Uno UART, and the 2.4-inch MCUFRIEND_kbv TFT shield.
+
 The ESP32 receives ECG data from the AD8232, sends display packets to the Arduino over UART, and can stream samples to the PC over Wi-Fi. USB powers/programs the boards; the dashboard feed uses Wi-Fi.
 
 The ESP32 Wi-Fi name, password, backend IP, and TCP port are stored in `hardware/secrets.h`, which is intentionally ignored by Git. On a fresh clone, copy `hardware/secrets.example.h` to `hardware/secrets.h` and set your local values. Set the server IP to the computer's reachable address on the shared Wi-Fi, then upload the sketch again. The launcher checks whether that address matches an active IPv4 address and warns if it does not.
