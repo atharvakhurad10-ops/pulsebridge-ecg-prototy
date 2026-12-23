@@ -2,6 +2,12 @@
 
 PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
 
+## Dashboard screenshot
+
+![PulseBridge dashboard overview](docs/images/dashboard-overview.jpg)
+
+*Captured in standby with no ECG device connected; no patient readings are shown.*
+
 > **Not for diagnosis or treatment.** This prototype is not clinically validated. It does not diagnose conditions or measure blood pressure. Do not use it to make medical decisions. Seek professional care for health concerns; severe symptoms require urgent local emergency care.
 
 ## Features
@@ -87,4 +93,3 @@ The root `.gitignore` excludes local `.env` files, `hardware/secrets.h`, SQLite 
 - Hardware connections and results can vary by board, sensor, and wiring.
 
 Use this repository for education and prototyping only, not clinical care.
-
