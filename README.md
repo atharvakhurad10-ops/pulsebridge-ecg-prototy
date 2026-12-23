@@ -1,0 +1,90 @@
+# PulseBridge ECG Prototype
+
+PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
+
+> **Not for diagnosis or treatment.** This prototype is not clinically validated. It does not diagnose conditions or measure blood pressure. Do not use it to make medical decisions. Seek professional care for health concerns; severe symptoms require urgent local emergency care.
+
+## Features
+
+- ESP32 ECG acquisition and processing at 500 Hz.
+- Optional ESP32-to-backend TCP streaming, with packet storage and WebSocket updates.
+- Automatic recording sessions based on electrode lead status.
+- Session history with CSV samples and SVG ECG diagrams.
+- Patient-friendly AI chat and report explanations when a provider is configured.
+- BPM reference guidance uses a broad adult resting reference and includes context cautions; it is not a diagnosis.
+- Windows launch and stop scripts for a local development setup.
+
+## Start on Windows
+
+Install Python 3, Node.js LTS, and Git first. Connect the ESP32 to the same 2.4 GHz Wi-Fi network as the computer. From PowerShell, run:
+
+```powershell
+& "$env:USERPROFILE\Downloads\ecg-platform-run\Start-PulseBridge.bat"
+```
+
+If the project is in another folder, open that folder in PowerShell and run `Start-PulseBridge.bat`.
+
+The first launch creates a Python virtual environment and installs missing dependencies. It starts FastAPI on `127.0.0.1:8003`, starts Vite on `127.0.0.1:5173`, then opens the dashboard. The backend stores recordings in `backend/ecg-dev.sqlite3`. `Stop-PulseBridge.bat` makes a timestamped SQLite backup before stopping launcher-managed services. Remove an electrode and wait for the session to show **Completed** before stopping.
+
+The app remains local to this computer. Do not expose it or TCP port 8080 to the public internet.
+
+## Hardware setup
+
+The firmware source is in [`hardware/ESP32_ECG_WebStream_Fixed.ino`](hardware/ESP32_ECG_WebStream_Fixed.ino). Upload the appropriate firmware to each board once; sketches run automatically when the boards power up. Re-upload only after changing firmware.
+
+The ESP32 receives ECG data from the AD8232, sends display packets to the Arduino over UART, and can stream samples to the PC over Wi-Fi. USB powers/programs the boards; the dashboard feed uses Wi-Fi.
+
+The ESP32 Wi-Fi name, password, backend IP, and TCP port are stored in `hardware/secrets.h`, which is intentionally ignored by Git. On a fresh clone, copy `hardware/secrets.example.h` to `hardware/secrets.h` and set your local values. Set the server IP to the computer's reachable address on the shared Wi-Fi, then upload the sketch again. The launcher checks whether that address matches an active IPv4 address and warns if it does not.
+
+The current TCP packet format is documented in [`docs/compatibility-audit.md`](docs/compatibility-audit.md). The stream has no authentication or encryption. Restrict port 8080 to a trusted local network and firewall; never expose it publicly.
+
+## Manual development setup
+
+### Backend
+
+```powershell
+cd backend
+Copy-Item .env.example .env
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Set `TCP_INGEST_ENABLED=true` in `backend/.env` when using ESP32 TCP streaming, then start:
+
+```powershell
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8003
+```
+
+API health: `http://127.0.0.1:8003/api/v1/health`. Interactive API docs: `http://127.0.0.1:8003/docs`.
+
+### Frontend
+
+```powershell
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+Open `http://localhost:5173/`.
+
+## Optional AI provider
+
+AI is disabled by default. Copy `backend/.env.example` to `backend/.env` and configure a compatible provider. A local Ollama server can use the OpenAI-compatible chat-completions format. A hosted provider may incur charges; keep its API key in the backend `.env`, never in frontend files or source control.
+
+When a user sends a chat message or requests an AI report, the backend sends the requested message and the relevant recent device measurements/sample summary to the configured provider. Avoid adding patient names or identifying information. AI output is educational and may be wrong.
+
+## Privacy and repository hygiene
+
+The root `.gitignore` excludes local `.env` files, `hardware/secrets.h`, SQLite recordings and backups, logs, Python virtual environments, and frontend dependencies/build output. Review `git status --ignored` before publishing. Never commit real patient recordings, Wi-Fi passwords, provider keys, or device-specific network addresses.
+
+## Current limitations
+
+- Development build with SQLite, no patient/clinician authentication, role controls, or production audit trail.
+- Single-lead ECG prototype and firmware-generated BPM/RR/quality values; no validated clinical classifier.
+- Lead status, sample quality, and measurements may be wrong or missing; signal quality is a firmware heuristic.
+- Wi-Fi TCP stream is unauthenticated and unencrypted.
+- Hardware connections and results can vary by board, sensor, and wiring.
+
+Use this repository for education and prototyping only, not clinical care.
+
