@@ -1,0 +1,546 @@
+"""Development API for the PulseBridge integration foundation.
+
+No clinical interpretation is performed here. The raw TCP adapter implements the
+optional ESP32 format documented in docs/compatibility-audit.md.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sqlite3
+import math
+from dotenv import load_dotenv
+from uuid import uuid4
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field, field_validator
+from app.ai.provider import AIProviderError, get_provider, provider_is_configured
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+DB_PATH = Path(os.getenv("DATABASE_PATH", "./ecg-dev.sqlite3"))
+DEVICE_TOKEN = os.getenv("DEVICE_API_TOKEN", "")
+TCP_ENABLED = os.getenv("TCP_INGEST_ENABLED", "false").lower() == "true"
+TCP_HOST = os.getenv("TCP_BIND_HOST", "0.0.0.0")
+TCP_PORT = int(os.getenv("TCP_PORT", "8080"))
+DEVICE_ID = os.getenv("DEVICE_ID", "ecg-device-01")
+
+
+class Packet(BaseModel):
+    session_id: str = "rest"
+    sequence: int = Field(ge=0)
+    timestamp: datetime
+    samples: list[float] = Field(min_length=1, max_length=4096)
+    raw_samples: list[float] | None = None
+    qrs_samples: list[float] | None = None
+    sequence_start: int | None = None
+    sequence_gaps: int = 0
+    device_micros_first: int | None = None
+    device_micros_last: int | None = None
+    sample_rate_hz: float | None = Field(default=None, gt=0, le=5000)
+    bpm: float | None = Field(default=None, ge=0, le=300)
+    rr_ms: float | None = Field(default=None, gt=0, le=5000)
+    sqi: float | None = Field(default=None, ge=0, le=100)
+    lead_status: Literal["connected", "disconnected", "unknown"] | None = None
+    simulated: bool = False
+
+    @field_validator("samples")
+    @classmethod
+    def finite_samples(cls, values: list[float]) -> list[float]:
+        if any(not (-1e9 < v < 1e9) for v in values):
+            raise ValueError("samples must be finite, bounded numeric values")
+        return values
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    language: Literal["English", "Hindi", "Marathi"] = "English"
+
+
+def bpm_guidance(bpm: float | None, lead_status: str | None, age_seconds: float | None) -> dict:
+    """Cautious adult resting-rate reference; never a diagnosis or blood-pressure estimate."""
+    reference = "For most adults, 60-100 BPM is a common resting reference when sitting or lying calmly."
+    if bpm is None or lead_status != "connected" or age_seconds is None or age_seconds > 10:
+        return {
+            "category": "no_current_reading",
+            "label": "No current usable reading",
+            "adult_resting_reference": reference,
+            "next_step": "Reconnect the leads and wait for a fresh reading; do not classify older data as current.",
+            "blood_pressure_measured": False,
+        }
+    if bpm < 60:
+        return {
+            "category": "below_common_adult_resting_reference",
+            "label": "Below the common adult resting reference",
+            "adult_resting_reference": reference,
+            "next_step": "A lower rate can occur during sleep or in active adults and can also relate to medicines or health factors. If this is new, repeatedly seen while awake and resting, or comes with symptoms, contact a healthcare professional. Do not change medication based on this reading.",
+            "blood_pressure_measured": False,
+        }
+    if bpm <= 100:
+        return {
+            "category": "within_common_adult_resting_reference",
+            "label": "Within the common adult resting reference",
+            "adult_resting_reference": reference,
+            "next_step": "This comparison only applies if the person is calm and resting. It does not show that the heart is healthy or rule out a problem; symptoms and personal history still matter.",
+            "blood_pressure_measured": False,
+        }
+    return {
+        "category": "above_common_adult_resting_reference",
+        "label": "Above the common adult resting reference",
+        "adult_resting_reference": reference,
+        "next_step": "Activity, stress, fever, and other factors can raise BPM. If safe, sit quietly for about 10 minutes and recheck. If it remains above 100 while resting, or this is new or keeps happening, contact a healthcare professional soon. Severe symptoms need emergency care now.",
+        "blood_pressure_measured": False,
+    }
+
+
+class Hub:
+    def __init__(self) -> None:
+        self.clients: dict[str, set[WebSocket]] = {}
+        self.pending: dict[WebSocket, asyncio.Task] = {}
+        self.lock = asyncio.Lock()
+
+    async def add(self, device: str, ws: WebSocket) -> None:
+        await ws.accept()
+        async with self.lock:
+            self.clients.setdefault(device, set()).add(ws)
+
+    async def remove(self, device: str, ws: WebSocket) -> None:
+        async with self.lock:
+            self.clients.get(device, set()).discard(ws)
+            task = self.pending.pop(ws, None)
+        if task and not task.done():
+            task.cancel()
+
+    async def publish(self, device: str, payload: dict) -> None:
+        async with self.lock:
+            clients = tuple(self.clients.get(device, set()))
+        for ws in clients:
+            current = self.pending.get(ws)
+            if current and not current.done():
+                continue  # discard this live update for a slow consumer; persistence continues
+            async def send(target: WebSocket = ws) -> None:
+                try:
+                    await asyncio.wait_for(target.send_json(payload), timeout=0.5)
+                except Exception:
+                    await self.remove(device, target)
+            self.pending[ws] = asyncio.create_task(send())
+
+
+hub = Hub()
+
+
+def connect_db() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(DB_PATH, timeout=5)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+# More than one TCP socket can briefly survive a Wi-Fi reconnect. Session
+# identity belongs to the device's lead state, so all sockets share one
+# active session and only the final socket loss interrupts it.
+active_device_sessions: dict[str, str] = {}
+active_device_connections: dict[str, int] = {}
+
+
+async def serve_esp32(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    """Consume the firmware's newline-delimited 9-field TCP sample format.
+
+    seq,micros,raw,filtered,qrs,bpm,rr_ms,quality,lead_off
+    The firmware invokes this once per 500 Hz sample when USE_WIFI is enabled.
+    Chunks of 100 filtered samples are persisted and broadcast (5 Hz), while
+    retaining raw and QRS values for each source sample.
+    """
+    filtered: list[float] = []
+    raw: list[float] = []
+    qrs: list[float] = []
+    seq_first: int | None = None
+    seq_last: int | None = None
+    micros_first: int | None = None
+    micros_last: int | None = None
+    gaps = 0
+    bpm: float | None = None
+    rr: float | None = None
+    quality: float | None = None
+    lead_off: bool | None = None
+    previous_sequence: int | None = None
+    recording_session: str | None = None
+    active_device_connections[DEVICE_ID] = active_device_connections.get(DEVICE_ID, 0) + 1
+
+    async def flush() -> None:
+        nonlocal filtered, raw, qrs, seq_first, seq_last, micros_first, micros_last, gaps
+        if not filtered or seq_first is None or seq_last is None or recording_session is None:
+            return
+        packet = Packet(session_id=recording_session, sequence=seq_last, sequence_start=seq_first,
+            sequence_gaps=gaps, timestamp=datetime.now(timezone.utc),
+            samples=filtered, raw_samples=raw, qrs_samples=qrs,
+            device_micros_first=micros_first, device_micros_last=micros_last,
+            sample_rate_hz=500.0, bpm=bpm, rr_ms=rr,
+            sqi=quality, lead_status=("disconnected" if lead_off else "connected") if lead_off is not None else "unknown")
+        payload = packet.model_dump(mode="json")
+        try:
+            with connect_db() as con:
+                con.execute("INSERT INTO packets(device_id,session_id,sequence,timestamp,payload) VALUES(?,?,?,?,?)",
+                    (DEVICE_ID, recording_session, seq_last, packet.timestamp.isoformat(), json.dumps(payload)))
+                con.execute("UPDATE recording_sessions SET packet_count=packet_count+1, sample_count=sample_count+?, last_bpm=?, last_rr_ms=?, last_sqi=? WHERE session_id=?",
+                    (len(filtered), bpm, rr, quality, recording_session))
+        except sqlite3.IntegrityError:
+            # A repeated sequence is not rebroadcast or duplicated in history.
+            pass
+        except sqlite3.Error:
+            # Drop this chunk rather than blocking the 500 Hz sender indefinitely.
+            pass
+        else:
+            await hub.publish(DEVICE_ID, {"type":"packet", "device_id":DEVICE_ID, "packet":payload})
+        filtered, raw, qrs = [], [], []
+        seq_first = seq_last = micros_first = micros_last = None
+        gaps = 0
+
+    async def start_session() -> None:
+        nonlocal recording_session
+        active = active_device_sessions.get(DEVICE_ID)
+        if recording_session == active and active is not None:
+            return
+        if active is not None:
+            recording_session = active
+            return
+        recording_session = str(uuid4())
+        active_device_sessions[DEVICE_ID] = recording_session
+        started = datetime.now(timezone.utc)
+        with connect_db() as con:
+            con.execute("INSERT INTO recording_sessions(session_id,device_id,started_at,status) VALUES(?,?,?,?)",
+                (recording_session, DEVICE_ID, started.isoformat(), "recording"))
+        await hub.publish(DEVICE_ID, {"type":"session_started", "device_id":DEVICE_ID,
+            "session":{"session_id":recording_session,"started_at":started.isoformat(),"status":"recording"}})
+
+    async def end_session(status: str) -> None:
+        nonlocal recording_session
+        if recording_session is None:
+            return
+        if active_device_sessions.get(DEVICE_ID) != recording_session:
+            recording_session = None
+            return
+        ended = datetime.now(timezone.utc)
+        session = recording_session
+        with connect_db() as con:
+            con.execute("UPDATE recording_sessions SET ended_at=?, status=? WHERE session_id=?",
+                (ended.isoformat(), status, session))
+            row = con.execute("SELECT session_id,device_id,started_at,ended_at,status,packet_count,sample_count,last_bpm,last_rr_ms,last_sqi FROM recording_sessions WHERE session_id=?", (session,)).fetchone()
+        recording_session = None
+        active_device_sessions.pop(DEVICE_ID, None)
+        await hub.publish(DEVICE_ID, {"type":"session_ended", "device_id":DEVICE_ID,
+            "session":dict(row) if row else {"session_id":session,"ended_at":ended.isoformat(),"status":status}})
+
+    try:
+        while line := await reader.readline():
+            if len(line) > 512:
+                continue
+            try:
+                fields = line.decode("ascii").strip().split(",")
+                if len(fields) != 9:
+                    continue
+                seq, device_us = int(fields[0]), int(fields[1])
+                raw_v, filtered_v, qrs_v, bpm_v, rr_v, quality_v = map(float, fields[2:8])
+                lead_v = int(fields[8])
+                nums = [raw_v, filtered_v, qrs_v, bpm_v, rr_v, quality_v]
+                if any(not math.isfinite(v) or abs(v) > 1e9 for v in nums) or lead_v not in (0, 1) or seq < 0:
+                    continue
+            except (ValueError, UnicodeDecodeError):
+                continue
+            if lead_v == 1:
+                # The ESP32 emits a lead-off marker after its 50 ms debounce.
+                # End the recording at electrode removal, not at a BPM change.
+                await flush()
+                await end_session("completed")
+                continue
+            await start_session()
+            if previous_sequence is not None and seq > previous_sequence + 1:
+                gaps += seq - previous_sequence - 1
+            previous_sequence = seq
+            if seq_first is None:
+                seq_first, micros_first = seq, device_us
+            seq_last, micros_last = seq, device_us
+            raw.append(raw_v); filtered.append(filtered_v); qrs.append(qrs_v)
+            bpm = bpm_v if 0 <= bpm_v < 300 else None
+            rr = rr_v if 0 < rr_v < 5000 else None
+            quality = min(100.0, max(0.0, quality_v))
+            lead_off = bool(lead_v)
+            if len(filtered) >= 100:
+                await flush()
+    except (ConnectionError, asyncio.CancelledError):
+        pass
+    finally:
+        await flush()
+        active_device_connections[DEVICE_ID] = max(0, active_device_connections.get(DEVICE_ID, 1) - 1)
+        if active_device_connections[DEVICE_ID] == 0:
+            await end_session("interrupted")
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    with connect_db() as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS packets (
+            id INTEGER PRIMARY KEY, device_id TEXT NOT NULL, session_id TEXT NOT NULL,
+            sequence INTEGER NOT NULL, timestamp TEXT NOT NULL, payload TEXT NOT NULL,
+            UNIQUE(device_id, session_id, sequence))""")
+        con.execute("""CREATE TABLE IF NOT EXISTS recording_sessions (
+            session_id TEXT PRIMARY KEY, device_id TEXT NOT NULL, started_at TEXT NOT NULL,
+            ended_at TEXT, status TEXT NOT NULL, packet_count INTEGER NOT NULL DEFAULT 0,
+            sample_count INTEGER NOT NULL DEFAULT 0, last_bpm REAL, last_rr_ms REAL, last_sqi REAL)""")
+        # A process restart can close a TCP socket without running its handler's
+        # finally block. Preserve the recording and mark that boundary clearly.
+        con.execute("UPDATE recording_sessions SET ended_at=?, status='interrupted' WHERE status='recording'",
+            (datetime.now(timezone.utc).isoformat(),))
+    server = await asyncio.start_server(serve_esp32, TCP_HOST, TCP_PORT, limit=1024) if TCP_ENABLED else None
+    yield
+    if server:
+        server.close()
+        await server.wait_closed()
+
+
+app = FastAPI(title="PulseBridge ECG API", version="0.1.0", lifespan=lifespan)
+origins = [x.strip() for x in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",")]
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
+                   allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
+
+
+@app.get("/api/v1/health")
+def health() -> dict:
+    try:
+        with connect_db() as con:
+            con.execute("SELECT 1")
+        db = "connected"
+    except sqlite3.Error:
+        db = "unavailable"
+    return {"api": "available", "database": db, "hardware": "unknown", "esp32_tcp_listener": "enabled" if TCP_ENABLED else "disabled", "device_id": DEVICE_ID, "ai": "configured" if provider_is_configured() else "disabled"}
+
+
+@app.post("/api/v1/ai/report/{device_id}")
+async def ai_report(device_id: str) -> dict:
+    """Explain a recent device window; no patient identity is sent to the provider."""
+    if not provider_is_configured():
+        raise HTTPException(status_code=503, detail="AI provider is not configured")
+    with connect_db() as con:
+        rows = con.execute("SELECT payload FROM packets WHERE device_id=? ORDER BY id DESC LIMIT 25", (device_id,)).fetchall()
+    if not rows:
+        raise HTTPException(status_code=404, detail="No ECG packets are available for this device")
+    packets = [json.loads(row["payload"]) for row in reversed(rows)]
+    latest = packets[-1]
+    try:
+        packet_age_seconds = max(0.0, (datetime.now(timezone.utc) - datetime.fromisoformat(latest["timestamp"])).total_seconds())
+    except (KeyError, TypeError, ValueError):
+        packet_age_seconds = None
+    signal = [sample for item in packets for sample in item.get("samples", [])]
+    rate = latest.get("sample_rate_hz") or 500
+    data = {
+        "window_seconds_approx": round(len(signal) / rate, 2),
+        "sample_rate_hz": rate,
+        "filtered_samples": signal[-2500:],
+        "firmware_reported_bpm": latest.get("bpm"),
+        "firmware_reported_rr_ms": latest.get("rr_ms"),
+        "firmware_reported_quality_score_0_to_100": latest.get("sqi"),
+        "firmware_reported_lead_status": latest.get("lead_status"),
+        "bpm_guidance": bpm_guidance(latest.get("bpm"), latest.get("lead_status"), packet_age_seconds),
+        "sequence_gaps_in_latest_packet": latest.get("sequence_gaps", 0),
+        "simulated": any(item.get("simulated", False) for item in packets),
+    }
+    instructions = (
+        "You provide plain-language education about the supplied monitoring data. "
+        "You are not a clinician, diagnostic device, ECG classifier, or emergency service. "
+        "Do not diagnose, label a rhythm normal, infer a condition from BPM, prescribe or change medication, "
+        "or claim that a single-lead trace rules out disease. Separate exact firmware-reported values from "
+        "your explanation. State clearly when the short window or signal quality is insufficient. "
+        "Mention that the firmware quality score is an unvalidated heuristic. Offer cautious next steps and "
+        "include the supplied adult resting-rate reference category when BPM is current and leads are connected. "
+        "Do not call it good/bad, do not use it to diagnose, and explicitly say blood pressure was not measured. "
+        "say serious symptoms require urgent professional/emergency care. Do not fabricate missing values. "
+        "Do not repeat any identifiers; none are provided. Reply in concise sections: Data received, "
+        "What it can and cannot tell you, Suggested next step."
+    )
+    try:
+        text = await asyncio.wait_for(asyncio.to_thread(get_provider().complete, instructions, json.dumps(data)), timeout=100)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="AI provider timed out")
+    except AIProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"text": text, "data_summary": {k: v for k, v in data.items() if k != "filtered_samples"}, "provider_configured": True}
+
+
+@app.post("/api/v1/ai/chat")
+async def ai_chat(request: ChatRequest) -> dict:
+    if not provider_is_configured():
+        raise HTTPException(status_code=503, detail="AI provider is not configured")
+    with connect_db() as con:
+        rows = con.execute(
+            "SELECT payload FROM packets WHERE device_id=? ORDER BY id DESC LIMIT 25",
+            (DEVICE_ID,),
+        ).fetchall()
+        session_row = con.execute(
+            "SELECT started_at,ended_at,status,packet_count,sample_count,last_bpm,last_rr_ms,last_sqi "
+            "FROM recording_sessions WHERE device_id=? ORDER BY started_at DESC LIMIT 1",
+            (DEVICE_ID,),
+        ).fetchone()
+
+    packets = [json.loads(row["payload"]) for row in reversed(rows)]
+    latest = packets[-1] if packets else None
+    graph_samples = [float(value) for packet in packets for value in (packet.get("samples") or [])][-2500:]
+    graph_sample_rate_hz = (latest.get("sample_rate_hz") or 500) if latest else 500
+    context: dict = {
+        "device_id": DEVICE_ID,
+        "device_data_available": bool(latest),
+        "latest_device_packet": None,
+        "bpm_guidance": bpm_guidance(None, None, None),
+        "recent_ecg_sample_summary": None,
+        "latest_session_summary": dict(session_row) if session_row else None,
+    }
+    if latest:
+        try:
+            stamp = datetime.fromisoformat(latest["timestamp"])
+            age_seconds = max(0.0, (datetime.now(timezone.utc) - stamp).total_seconds())
+        except (KeyError, TypeError, ValueError):
+            age_seconds = None
+        context["latest_device_packet"] = {
+            "timestamp": latest.get("timestamp"),
+            "age_seconds": round(age_seconds, 1) if age_seconds is not None else None,
+            "bpm": latest.get("bpm"),
+            "rr_interval_ms": latest.get("rr_ms"),
+            "firmware_signal_quality_0_to_100": latest.get("sqi"),
+            "lead_status": latest.get("lead_status"),
+            "sample_rate_hz": latest.get("sample_rate_hz"),
+            "sequence_gaps": latest.get("sequence_gaps", 0),
+            "simulated": latest.get("simulated", False),
+        }
+        context["bpm_guidance"] = bpm_guidance(
+            latest.get("bpm"), latest.get("lead_status"), age_seconds,
+        )
+
+        def summarize_samples(key: str) -> dict | None:
+            values = [float(value) for packet in packets for value in (packet.get(key) or [])]
+            if not values:
+                return None
+            recent = values[-2500:]
+            return {
+                "sample_count": len(recent),
+                "min": round(min(recent), 4),
+                "max": round(max(recent), 4),
+                "mean": round(sum(recent) / len(recent), 4),
+                "last_40_samples": [round(value, 4) for value in recent[-40:]],
+            }
+
+        context["recent_ecg_sample_summary"] = {
+            "window_packet_count": len(packets),
+            "sample_rate_hz": latest.get("sample_rate_hz") or 500,
+            "filtered_ecg_adc_units": summarize_samples("samples"),
+            "raw_adc_units": summarize_samples("raw_samples"),
+            "qrs_processed_values": summarize_samples("qrs_samples"),
+        }
+    instructions = (
+        f"Reply in natural {request.language}. Be a kind, encouraging, patient-friendly health companion. "
+        "Use plain words, explain abbreviations, and offer small practical next steps. The JSON after the user's "
+        "message is the latest available device context: use its exact BPM, RR interval, signal quality, lead status, "
+        "sample rate, sample summaries, and session information when relevant. Clearly label them as device-reported "
+        "When discussing BPM, state the supplied bpm_guidance category and next step in plain language. The reference "
+        "only applies to most adults sitting or lying calmly; age, activity, medicines, and health history can change "
+        "interpretation. Do not call a reading simply 'good' or 'bad'. A high or low BPM alone does not establish a "
+        "major issue or emergency. Recommend clinician contact for a persistently out-of-reference resting reading as "
+        "provided in bpm_guidance, and emergency services for severe symptoms. This device does not measure blood "
+        "pressure; never infer blood pressure from BPM. "
+        "and say when they are stale, absent, simulated, or insufficient. Never diagnose or classify a rhythm from BPM "
+        "or ECG samples, call the ECG trace normal/abnormal, or claim it rules out illness. The signal-quality score is "
+        "a firmware heuristic, not a clinical grade. Do not treat ECG samples as a basis for food or treatment choices. "
+        "When asked for heart-healthy food ideas, give general, culturally flexible examples such as fruit, vegetables, "
+        "beans/lentils, whole grains, and unsalted nuts; do not say that a food treats a condition or changes BPM. "
+        "Do not prescribe a diet, supplements, fasting, medication changes, or fluid targets. Mention that allergies, "
+        "kidney disease, diabetes, pregnancy, and medicine interactions can change what's suitable, so tailored advice "
+        "should come from their clinician or dietitian. Suggest gentle activity only if they feel well and have not been "
+        "told to restrict it. Never request names, IDs, addresses, or other identifying details. If the user describes "
+        "new, severe, or worsening symptoms such as chest discomfort, serious trouble breathing, fainting, or being "
+        "unresponsive, tell them to contact local emergency services now; do not delay for chat or an ECG reading. "
+        "For app help, explain only these sections: Overview shows status/latest received values; Live monitoring "
+        "displays incoming packets; Patient history shows stored packet history and downloadable session graphs; "
+        "AI reports explain recent packets when available. Never claim live data exists unless the context says it does. "
+        "Keep replies warm, concise, and non-diagnostic."
+    )
+    try:
+        user_input = json.dumps({"question": request.message, "device_context": context}, ensure_ascii=False)
+        text = await asyncio.wait_for(asyncio.to_thread(get_provider().complete, instructions, user_input), timeout=100)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="AI provider timed out")
+    except AIProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {
+        "text": text,
+        "device_context": context,
+        "graph_samples": graph_samples,
+        "graph_sample_rate_hz": graph_sample_rate_hz,
+    }
+
+
+@app.post("/api/v1/ingest/{device_id}", status_code=202)
+async def ingest(device_id: str, packet: Packet, authorization: str | None = Header(default=None)) -> dict:
+    if not DEVICE_TOKEN or authorization != f"Bearer {DEVICE_TOKEN}":
+        raise HTTPException(status_code=401, detail="Invalid device credential")
+    payload = packet.model_dump(mode="json")
+    try:
+        with connect_db() as con:
+            con.execute("INSERT INTO packets(device_id,session_id,sequence,timestamp,payload) VALUES(?,?,?,?,?)",
+                        (device_id, packet.session_id, packet.sequence, packet.timestamp.isoformat(), json.dumps(payload)))
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="Duplicate device sequence")
+    except sqlite3.Error:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+    await hub.publish(device_id, {"type": "packet", "device_id": device_id, "packet": payload})
+    return {"accepted": True, "device_id": device_id, "sequence": packet.sequence}
+
+
+@app.get("/api/v1/devices/{device_id}/packets")
+def history(device_id: str, limit: int = 100, before_id: int | None = None) -> dict:
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 500")
+    with connect_db() as con:
+        if before_id is None:
+            rows = con.execute("SELECT id,payload FROM packets WHERE device_id=? ORDER BY id DESC LIMIT ?", (device_id, limit)).fetchall()
+        else:
+            rows = con.execute("SELECT id,payload FROM packets WHERE device_id=? AND id<? ORDER BY id DESC LIMIT ?", (device_id, before_id, limit)).fetchall()
+    return {"items": [{"id": r["id"], **json.loads(r["payload"])} for r in reversed(rows)], "count": len(rows)}
+
+
+@app.get("/api/v1/devices/{device_id}/sessions")
+def recording_sessions(device_id: str, limit: int = 100) -> dict:
+    if not 1 <= limit <= 500:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 500")
+    with connect_db() as con:
+        rows = con.execute("SELECT session_id,device_id,started_at,ended_at,status,packet_count,sample_count,last_bpm,last_rr_ms,last_sqi FROM recording_sessions WHERE device_id=? ORDER BY started_at DESC LIMIT ?", (device_id, limit)).fetchall()
+    return {"items": [dict(row) for row in rows], "count": len(rows)}
+
+
+@app.get("/api/v1/devices/{device_id}/sessions/{session_id}/packets")
+def recording_session_packets(device_id: str, session_id: str, limit: int = 500, offset: int = 0) -> dict:
+    if not 1 <= limit <= 500 or offset < 0:
+        raise HTTPException(status_code=422, detail="limit must be 1..500 and offset must be nonnegative")
+    with connect_db() as con:
+        exists = con.execute("SELECT 1 FROM recording_sessions WHERE device_id=? AND session_id=?", (device_id, session_id)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Recording session not found")
+        rows = con.execute("SELECT id,payload FROM packets WHERE device_id=? AND session_id=? ORDER BY id ASC LIMIT ? OFFSET ?", (device_id, session_id, limit, offset)).fetchall()
+    return {"items": [{"id": row["id"], **json.loads(row["payload"])} for row in rows], "count": len(rows), "offset": offset}
+
+
+@app.websocket("/ws/live/{device_id}")
+async def live(ws: WebSocket, device_id: str) -> None:
+    await hub.add(device_id, ws)
+    try:
+        while True:
+            await ws.receive_text()  # client heartbeat; hardware ingestion never depends on this connection
+    except WebSocketDisconnect:
+        await hub.remove(device_id, ws)

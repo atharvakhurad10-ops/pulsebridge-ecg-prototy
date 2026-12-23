@@ -1,0 +1,1092 @@
+﻿/*
+  ECG PROJECT - PERMANENT BPM-STABLE ESP32 CORE
+  500 Hz acquisition + ECG filtering + QRS/BPM + UART + optional Wi-Fi
+
+  AD8232 -> ESP32
+    GND    -> GND
+    3.3V   -> 3V3
+    OUTPUT -> GPIO32
+    LO+    -> GPIO34
+    LO-    -> GPIO35
+    SDN    -> GPIO33
+
+  ESP32 GPIO17/TX2 -> Arduino UNO/Mega RX
+  Common GND
+
+  No push button. Measurement starts automatically.
+
+  IMPORTANT:
+  - qrsDerivativePrevious is used ONLY for the QRS derivative.
+  - peakPrevious / peakPrevious2 are used ONLY for 3-sample
+    local-maximum detection.
+  - The local-maximum detector explicitly advances both peak
+    history variables on every sample.
+  - Wi-Fi is OFF by default during hardware/BPM testing so that
+    network connection attempts cannot disturb the 500 Hz loop.
+
+  Engineering/educational prototype; not a clinically validated
+  diagnostic device.
+*/
+
+#include <Arduino.h>
+#include <WiFi.h>
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.example.h"
+#endif
+#include <stdio.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
+
+// ================= USER CONFIGURATION =================
+// Keep Wi-Fi OFF while testing BPM locally.
+// Change to 1 later when Python TCP streaming is required.
+#define USE_WIFI 1
+
+#if USE_WIFI
+const char* WIFI_SSID = ECG_WIFI_SSID;
+const char* WIFI_PASSWORD = ECG_WIFI_PASSWORD;
+const char* PYTHON_SERVER_IP = ECG_SERVER_IP;
+const uint16_t PYTHON_SERVER_PORT = ECG_SERVER_PORT;
+WiFiClient pythonClient;
+struct TcpSample {
+  uint32_t sequence;
+  uint32_t deviceUs;
+  float raw;
+  float filtered;
+  float qrs;
+  float bpm;
+  float rr;
+  float quality;
+  uint8_t leadOff;
+};
+QueueHandle_t tcpSampleQueue = nullptr;
+volatile bool tcpStreamConnected = false;
+#endif
+
+// ================= PINS =================
+static const int ECG_PIN  = 32;
+static const int LO_PLUS  = 34;
+static const int LO_MINUS = 35;
+static const int SDN_PIN  = 33;
+
+static const int UART_RX = 16;
+static const int UART_TX = 17;
+
+// ================= SAMPLING =================
+static const uint32_t SAMPLE_PERIOD_US = 2000UL; // 500 Hz
+static const uint32_t STATUS_PERIOD_MS = 1000UL;
+
+// Display is intentionally decimated. ECG acquisition, filtering, QRS
+// processing and BPM detection remain at the full 500 Hz rate.
+// 100 samples at 500 Hz = 5 display packets per second.
+static const uint32_t DISPLAY_DECIMATION = 100UL;
+
+// ================= ADC FAULT LIMITS =================
+// These are diagnostic/protection thresholds, not ECG thresholds.
+static const int ADC_HIGH_FAULT = 4090;
+static const int ADC_LOW_FAULT  = 5;
+
+// ================= BIQUAD =================
+struct Biquad {
+  float b0, b1, b2, a1, a2;
+  float x1, x2, y1, y2;
+
+  float process(float x) {
+    float y = b0*x + b1*x1 + b2*x2 - a1*y1 - a2*y2;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    return y;
+  }
+
+  void reset() {
+    x1 = 0.0f;
+    x2 = 0.0f;
+    y1 = 0.0f;
+    y2 = 0.0f;
+  }
+};
+
+// 50 Hz notch, fs=500 Hz
+Biquad notch50 = {
+  0.98963618f, -1.60126497f, 0.98963618f,
+ -1.60126497f, 0.97927235f,
+  0,0,0,0
+};
+
+// 4th-order 0.5-40 Hz ECG band-pass, fs=500 Hz
+Biquad ecgBP[4] = {
+  {0.00213880f, 0.00427760f, 0.00213880f,
+   -1.22787588f, 0.39352306f, 0,0,0,0},
+
+  {1.0f, 2.0f, 1.0f,
+   -1.48666367f, 0.69496756f, 0,0,0,0},
+
+  {1.0f, -2.0f, 1.0f,
+   -1.98821547f, 0.98825642f, 0,0,0,0},
+
+  {1.0f, -2.0f, 1.0f,
+   -1.99524675f, 0.99528641f, 0,0,0,0}
+};
+
+// 3-stage 5-20 Hz QRS branch, fs=500 Hz
+Biquad qrsBP[3] = {
+  {0.00069934965f, 0.00139869930f, 0.00069934965f,
+   -1.81282056f, 0.827271946f, 0,0,0,0},
+
+  {1.0f, 0.0f, -1.0f,
+   -1.81090272f, 0.863500732f, 0,0,0,0},
+
+  {1.0f, -2.0f, 1.0f,
+   -1.95535341f, 0.959664091f, 0,0,0,0}
+};
+
+// ================= QRS INTEGRATION =================
+static const int INTEGRATION_SAMPLES = 38; // 76 ms at 500 Hz
+float integrationBuffer[INTEGRATION_SAMPLES];
+int integrationIndex = 0;
+float integrationSum = 0.0f;
+
+// Previous QRS-filtered sample for derivative.
+// DO NOT remove this.
+float qrsDerivativePrevious = 0.0f;
+
+// Three-sample local-maximum history.
+// DO NOT confuse these with qrsDerivativePrevious.
+float peakPrevious = 0.0f;
+float peakPrevious2 = 0.0f;
+
+// ================= DETECTOR =================
+static const uint32_t LEARNING_SAMPLES = 1000UL; // 2 s at 500 Hz
+static const uint32_t MIN_RR_US = 300000UL;      // 200 BPM
+static const uint32_t MAX_RR_US = 2000000UL;     // 30 BPM
+static const uint32_t REFRACTORY_US = 280000UL;  // 280 ms
+
+static const float PROMINENCE_FACTOR = 0.30f;
+
+uint32_t learningSamples = 0;
+float learningSum = 0.0f;
+float learningSqSum = 0.0f;
+bool detectorReady = false;
+
+float signalLevel = 0.0f;
+float noiseLevel = 0.0f;
+float threshold = 0.0f;
+
+bool havePeak = false;
+uint32_t lastPeakUs = 0;
+
+// ================= RR =================
+static const int RR_HISTORY_SIZE = 9;
+float rrHistory[RR_HISTORY_SIZE];
+int rrCount = 0;
+
+// ================= OUTPUT =================
+float latestRaw = 0.0f;
+float latestFiltered = 0.0f;
+float latestQRS = 0.0f;
+float latestBPM = 0.0f;
+float latestRR = 0.0f;
+float latestQuality = 0.0f;
+
+// ================= QUALITY =================
+float qualityAbsSum = 0.0f;
+float qualityDiffSum = 0.0f;
+uint32_t qualitySamples = 0;
+float previousFiltered = 0.0f;
+
+// ================= STATE =================
+enum RhythmState {
+  RHYTHM_LEARNING,
+  RHYTHM_STABLE,
+  RHYTHM_VARIABLE
+};
+
+RhythmState rhythmState = RHYTHM_LEARNING;
+
+uint32_t sampleCounter = 0;
+uint32_t nextSampleUs = 0;
+uint32_t lastStatusMs = 0;
+
+// Persistent lead-off state.
+// Lead-off persistence is handled by leadOffCount/leadOffLatched below.
+// (No one-sample lead-off reset is allowed.)
+
+// Hardware fault filtering. Short transients on LO+/LO- or the ADC input
+// must NOT erase a valid BPM/RR result. A fault is accepted only after
+// 25 consecutive samples (50 ms at 500 Hz).
+static const uint16_t FAULT_CONFIRM_SAMPLES = 25;
+uint16_t adcFaultCount = 0;
+bool adcFaultLatched = false;
+uint16_t leadOffCount = 0;
+bool leadOffLatched = false;
+
+// ================= HELPERS =================
+bool leadOff() {
+  return (digitalRead(LO_PLUS) == HIGH ||
+          digitalRead(LO_MINUS) == HIGH);
+}
+
+bool adcSaturated(int raw) {
+  return (raw >= ADC_HIGH_FAULT || raw <= ADC_LOW_FAULT);
+}
+
+void resetFilters() {
+  notch50.reset();
+
+  for (int i = 0; i < 4; i++) {
+    ecgBP[i].reset();
+  }
+
+  for (int i = 0; i < 3; i++) {
+    qrsBP[i].reset();
+  }
+
+  for (int i = 0; i < INTEGRATION_SAMPLES; i++) {
+    integrationBuffer[i] = 0.0f;
+  }
+
+  integrationIndex = 0;
+  integrationSum = 0.0f;
+
+  qrsDerivativePrevious = 0.0f;
+  peakPrevious = 0.0f;
+  peakPrevious2 = 0.0f;
+  previousFiltered = 0.0f;
+}
+
+void resetDetector() {
+  learningSamples = 0;
+  learningSum = 0.0f;
+  learningSqSum = 0.0f;
+  detectorReady = false;
+
+  signalLevel = 0.0f;
+  noiseLevel = 0.0f;
+  threshold = 0.0f;
+
+  havePeak = false;
+  lastPeakUs = 0;
+
+  rrCount = 0;
+
+  for (int i = 0; i < RR_HISTORY_SIZE; i++) {
+    rrHistory[i] = 0.0f;
+  }
+
+  latestBPM = 0.0f;
+  latestRR = 0.0f;
+
+  rhythmState = RHYTHM_LEARNING;
+}
+
+void resetProcessing() {
+  resetFilters();
+  resetDetector();
+
+  latestRaw = 0.0f;
+  latestFiltered = 0.0f;
+  latestQRS = 0.0f;
+  latestQuality = 0.0f;
+
+  qualityAbsSum = 0.0f;
+  qualityDiffSum = 0.0f;
+  qualitySamples = 0;
+}
+
+float processMainECG(float raw) {
+  float x = notch50.process(raw);
+
+  for (int i = 0; i < 4; i++) {
+    x = ecgBP[i].process(x);
+  }
+
+  return x;
+}
+
+float processQRS(float filtered) {
+  float x = filtered;
+
+  for (int i = 0; i < 3; i++) {
+    x = qrsBP[i].process(x);
+  }
+
+  // Derivative stage.
+  float derivative = x - qrsDerivativePrevious;
+  qrsDerivativePrevious = x;
+
+  // Squaring.
+  float squared = derivative * derivative;
+
+  // 76 ms moving-window integration.
+  integrationSum -= integrationBuffer[integrationIndex];
+  integrationBuffer[integrationIndex] = squared;
+  integrationSum += squared;
+
+  integrationIndex++;
+  if (integrationIndex >= INTEGRATION_SAMPLES) {
+    integrationIndex = 0;
+  }
+
+  return integrationSum / (float)INTEGRATION_SAMPLES;
+}
+
+void updateLearning(float qrs) {
+  if (detectorReady) return;
+
+  learningSamples++;
+  learningSum += qrs;
+  learningSqSum += qrs * qrs;
+
+  if (learningSamples >= LEARNING_SAMPLES) {
+
+    float mean =
+      learningSum / (float)learningSamples;
+
+    float variance =
+      (learningSqSum / (float)learningSamples) -
+      (mean * mean);
+
+    if (variance < 0.0f) {
+      variance = 0.0f;
+    }
+
+    float stddev = sqrtf(variance);
+
+    noiseLevel = mean + 0.5f * stddev;
+    signalLevel = mean + 2.0f * stddev;
+
+    if (signalLevel <= noiseLevel) {
+      signalLevel = noiseLevel + 1e-6f;
+    }
+
+    threshold =
+      noiseLevel +
+      0.25f * (signalLevel - noiseLevel);
+
+    if (threshold < 1e-12f) {
+      threshold = 1e-12f;
+    }
+
+    detectorReady = true;
+    rhythmState = RHYTHM_LEARNING;
+  }
+}
+
+void updateAdaptiveThreshold(float qrs) {
+  if (!detectorReady) return;
+
+  if (qrs > threshold) {
+    signalLevel =
+      0.995f * signalLevel +
+      0.005f * qrs;
+  } else {
+    noiseLevel =
+      0.995f * noiseLevel +
+      0.005f * qrs;
+  }
+
+  if (signalLevel < noiseLevel) {
+    signalLevel = noiseLevel + 1e-9f;
+  }
+
+  threshold =
+    noiseLevel +
+    0.25f * (signalLevel - noiseLevel);
+
+  if (threshold < 1e-12f) {
+    threshold = 1e-12f;
+  }
+}
+
+float medianRR() {
+  if (rrCount <= 0) {
+    return 0.0f;
+  }
+
+  float temp[RR_HISTORY_SIZE];
+
+  for (int i = 0; i < rrCount; i++) {
+    temp[i] = rrHistory[i];
+  }
+
+  for (int i = 0; i < rrCount - 1; i++) {
+    for (int j = i + 1; j < rrCount; j++) {
+      if (temp[j] < temp[i]) {
+        float t = temp[i];
+        temp[i] = temp[j];
+        temp[j] = t;
+      }
+    }
+  }
+
+  if (rrCount & 1) {
+    return temp[rrCount / 2];
+  }
+
+  return 0.5f *
+         (temp[rrCount / 2 - 1] +
+          temp[rrCount / 2]);
+}
+
+bool rrPlausible(float rrMs) {
+  return (rrMs >= 300.0f &&
+          rrMs <= 2000.0f);
+}
+
+bool acceptRR(float rrMs) {
+  if (!rrPlausible(rrMs)) {
+    return false;
+  }
+
+  // Reject a new interval only after enough history exists.
+  if (rrCount >= 3) {
+
+    float med = medianRR();
+
+    float deviation =
+      fabsf(rrMs - med) /
+      (med + 1e-6f);
+
+    if (deviation > 0.30f) {
+      return false;
+    }
+  }
+
+  if (rrCount < RR_HISTORY_SIZE) {
+    rrHistory[rrCount++] = rrMs;
+  } else {
+    for (int i = 1; i < RR_HISTORY_SIZE; i++) {
+      rrHistory[i - 1] = rrHistory[i];
+    }
+
+    rrHistory[RR_HISTORY_SIZE - 1] = rrMs;
+  }
+
+  if (rrCount < 3) {
+    latestRR = rrMs;
+    latestBPM = 0.0f;
+    rhythmState = RHYTHM_LEARNING;
+    return true;
+  }
+
+  float med = medianRR();
+
+  latestRR = med;
+  latestBPM = 60000.0f / med;
+
+  float mean = 0.0f;
+
+  for (int i = 0; i < rrCount; i++) {
+    mean += rrHistory[i];
+  }
+
+  mean /= (float)rrCount;
+
+  float variance = 0.0f;
+
+  for (int i = 0; i < rrCount; i++) {
+    float d = rrHistory[i] - mean;
+    variance += d * d;
+  }
+
+  variance /= (float)rrCount;
+
+  float cv =
+    sqrtf(variance) /
+    (mean + 1e-6f);
+
+  rhythmState =
+    (cv < 0.12f)
+      ? RHYTHM_STABLE
+      : RHYTHM_VARIABLE;
+
+  return true;
+}
+
+bool confirmPeak(uint32_t peakUs) {
+
+  if (!havePeak) {
+    havePeak = true;
+    lastPeakUs = peakUs;
+    return true;
+  }
+
+  uint32_t rrUs =
+    peakUs - lastPeakUs;
+
+  if (rrUs < REFRACTORY_US) {
+    return false;
+  }
+
+  // Only physiologically plausible intervals are allowed to move the
+  // timing reference. This is important for recovery after one missed or
+  // rejected beat: otherwise the detector can remain locked to an old peak.
+  if (rrUs < MIN_RR_US ||
+      rrUs > MAX_RR_US) {
+    return false;
+  }
+
+  float rrMs =
+    rrUs / 1000.0f;
+
+  bool accepted =
+    acceptRR(rrMs);
+
+  // Always advance the peak timing reference after a plausible interval,
+  // even when the RR was rejected as a variability/outlier. This prevents
+  // one false/missed beat from permanently poisoning subsequent RR timing.
+  lastPeakUs = peakUs;
+
+  return accepted;
+}
+
+// ================= CORRECTED R-PEAK DETECTOR =================
+void detectRPeak(float integrated, uint32_t nowUs) {
+
+  // peakPrevious is the middle sample of a 3-sample window:
+  //
+  // peakPrevious2  peakPrevious  integrated
+  //       x1            x2           x3
+  //
+  // x2 is a local maximum when x2 > x1 and x2 >= x3.
+
+  bool localMaximum =
+    (peakPrevious > peakPrevious2) &&
+    (peakPrevious >= integrated);
+
+  // SAVE THE CURRENT SAMPLE HISTORY ON EVERY CALL.
+  // This was the critical missing operation in the previous code.
+  float candidateValue = peakPrevious;
+
+  peakPrevious2 = peakPrevious;
+  peakPrevious = integrated;
+
+  if (!localMaximum) {
+    return;
+  }
+
+  if (!detectorReady) {
+    return;
+  }
+
+  if (candidateValue <= threshold) {
+    return;
+  }
+
+  float requiredLevel =
+    noiseLevel +
+    PROMINENCE_FACTOR *
+    (signalLevel - noiseLevel);
+
+  if (candidateValue < requiredLevel) {
+    return;
+  }
+
+  // The candidate is one sample behind the current sample.
+  uint32_t candidateUs =
+    nowUs - SAMPLE_PERIOD_US;
+
+  if (havePeak) {
+
+    uint32_t elapsed =
+      candidateUs - lastPeakUs;
+
+    if (elapsed < REFRACTORY_US) {
+      return;
+    }
+  }
+
+  bool accepted =
+    confirmPeak(candidateUs);
+
+  // Adapt the signal level only when a real peak was accepted,
+  // or when this is the first peak establishing the reference.
+  if (accepted) {
+    signalLevel =
+      0.99f * signalLevel +
+      0.01f * candidateValue;
+  }
+}
+
+void updateQuality(float filtered) {
+
+  float absSignal =
+    fabsf(filtered);
+
+  float diff =
+    filtered - previousFiltered;
+
+  previousFiltered =
+    filtered;
+
+  qualityAbsSum += absSignal;
+  qualityDiffSum += fabsf(diff);
+  qualitySamples++;
+
+  if (qualitySamples >= 250) {
+
+    float signalMean =
+      qualityAbsSum /
+      (float)qualitySamples;
+
+    float noiseMean =
+      qualityDiffSum /
+      (float)qualitySamples;
+
+    float ratio =
+      signalMean /
+      (noiseMean + 1e-6f);
+
+    float score =
+      100.0f *
+      ratio /
+      (ratio + 1.0f);
+
+    latestQuality =
+      constrain(score, 0.0f, 100.0f);
+
+    qualityAbsSum = 0.0f;
+    qualityDiffSum = 0.0f;
+    qualitySamples = 0;
+  }
+}
+
+const char* rhythmText() {
+
+  if (rhythmState == RHYTHM_STABLE) {
+    return "STABLE";
+  }
+
+  if (rhythmState == RHYTHM_VARIABLE) {
+    return "VARIABLE";
+  }
+
+  return "LEARNING";
+}
+
+// ================= UNO/MEGA UART =================
+
+void sendStatusToDisplay(const char* state) {
+
+  Serial2.print("STATE=");
+  Serial2.println(state);
+
+  if (latestBPM > 0.0f) {
+    Serial2.print("BPM=");
+    Serial2.println(latestBPM, 1);
+  } else {
+    Serial2.println("BPM=--");
+  }
+
+  if (latestRR > 0.0f) {
+    Serial2.print("RR=");
+    Serial2.println(latestRR, 1);
+  } else {
+    Serial2.println("RR=--");
+  }
+
+  Serial2.print("QUALITY=");
+  Serial2.println(latestQuality, 0);
+
+  Serial2.print("RHYTHM=");
+  Serial2.println(rhythmText());
+}
+
+// Sends one display packet only when called by the 5 Hz decimated path.
+void sendSampleToDisplay() {
+
+  Serial2.print("ECG,");
+  Serial2.print(sampleCounter);
+  Serial2.print(",");
+  Serial2.print(latestFiltered, 2);
+  Serial2.print(",");
+  Serial2.print(latestBPM, 1);
+  Serial2.print(",");
+  Serial2.print(latestQuality, 0);
+  Serial2.print(",");
+  Serial2.println(leadOff() ? 1 : 0);
+}
+
+// ================= OPTIONAL PYTHON WIFI =================
+
+#if USE_WIFI
+
+void maintainWiFi() {
+
+  static bool reportedConnected = false;
+
+  if (WiFi.status() == WL_CONNECTED) {
+    if (!reportedConnected) {
+      Serial.print("WIFI_CONNECTED IP=");
+      Serial.println(WiFi.localIP());
+      reportedConnected = true;
+    }
+    return;
+  }
+
+  if (reportedConnected) {
+    Serial.println("WIFI_DISCONNECTED");
+    reportedConnected = false;
+  }
+}
+
+void sendPythonPacket(
+  float raw,
+  float filtered,
+  float qrs
+) {
+  if (tcpSampleQueue == nullptr || !tcpStreamConnected) return;
+  TcpSample sample = {
+    sampleCounter, micros(), raw, filtered, qrs,
+    latestBPM, latestRR, latestQuality,
+    (uint8_t)(leadOff() ? 1 : 0)
+  };
+  // Never wait for Wi-Fi/TCP in the 500 Hz acquisition loop.
+  if (xQueueSend(tcpSampleQueue, &sample, 0) != pdTRUE) {
+    static uint32_t lastDropReport = 0;
+    if (millis() - lastDropReport >= 5000UL) {
+      lastDropReport = millis();
+      Serial.println("TCP_QUEUE_FULL: TCP stream is slower than acquisition");
+    }
+  }
+}
+
+void tcpStreamTask(void*) {
+  uint32_t lastTcpAttempt = 0;
+  TcpSample sample;
+  TcpSample batch[10];
+  for (;;) {
+    if (WiFi.status() != WL_CONNECTED) {
+      tcpStreamConnected = false;
+      xQueueReset(tcpSampleQueue);
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+    if (!pythonClient.connected()) {
+      tcpStreamConnected = false;
+      xQueueReset(tcpSampleQueue);
+      uint32_t now = millis();
+      if (now - lastTcpAttempt < 2000UL) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        continue;
+      }
+      lastTcpAttempt = now;
+      if (!pythonClient.connect(PYTHON_SERVER_IP, PYTHON_SERVER_PORT, 1000)) {
+        Serial.println("TCP_CONNECT_FAILED");
+        vTaskDelay(pdMS_TO_TICKS(100));
+        continue;
+      }
+      Serial.println("TCP_CONNECTED");
+      tcpStreamConnected = true;
+    }
+    if (xQueueReceive(tcpSampleQueue, &sample, pdMS_TO_TICKS(100)) != pdTRUE) {
+      continue;
+    }
+    int count = 1;
+    batch[0] = sample;
+    // Briefly wait for a full group so Wi-Fi writes happen in ~20 ms batches.
+    while (count < 10 && xQueueReceive(tcpSampleQueue, &batch[count], pdMS_TO_TICKS(18)) == pdTRUE) {
+      count++;
+    }
+    char payload[1400];
+    size_t used = 0;
+    bool formatOk = true;
+    for (int i = 0; i < count; i++) {
+      int length = snprintf(payload + used, sizeof(payload) - used,
+        "%lu,%lu,%.2f,%.4f,%.6f,%.2f,%.2f,%.1f,%u\n",
+        (unsigned long)batch[i].sequence, (unsigned long)batch[i].deviceUs,
+        batch[i].raw, batch[i].filtered, batch[i].qrs, batch[i].bpm, batch[i].rr,
+        batch[i].quality, (unsigned)batch[i].leadOff);
+      if (length <= 0 || (size_t)length >= sizeof(payload) - used) {
+        formatOk = false;
+        break;
+      }
+      used += (size_t)length;
+    }
+    if (!formatOk || pythonClient.write((const uint8_t*)payload, used) != used) {
+      tcpStreamConnected = false;
+      pythonClient.stop();
+      Serial.println("TCP_WRITE_FAILED");
+    }
+    taskYIELD();
+  }
+}
+
+#endif
+
+// ================= SETUP =================
+
+void setup() {
+
+  Serial.begin(115200);
+
+  Serial2.begin(
+    115200,
+    SERIAL_8N1,
+    UART_RX,
+    UART_TX
+  );
+
+  pinMode(LO_PLUS, INPUT);
+  pinMode(LO_MINUS, INPUT);
+
+  pinMode(SDN_PIN, OUTPUT);
+  digitalWrite(SDN_PIN, HIGH);
+
+  analogReadResolution(12);
+
+  analogSetPinAttenuation(
+    ECG_PIN,
+    ADC_11db
+  );
+
+  resetProcessing();
+
+#if USE_WIFI
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  tcpSampleQueue = xQueueCreate(128, sizeof(TcpSample));
+  if (tcpSampleQueue != nullptr) {
+    xTaskCreatePinnedToCore(tcpStreamTask, "ecg_tcp_stream", 4096, nullptr, 1, nullptr, 0);
+  } else {
+    Serial.println("TCP_QUEUE_CREATE_FAILED");
+  }
+  Serial.println("WIFI_CONNECTING");
+#endif
+
+  nextSampleUs =
+    micros() + SAMPLE_PERIOD_US;
+
+  lastStatusMs =
+    millis();
+
+  Serial.println();
+  Serial.println("================================");
+  Serial.println("PERMANENT BPM-STABLE ECG ESP32 CORE");
+  Serial.println("================================");
+  Serial.println("Sampling: 500 Hz");
+  Serial.println("Display UART: 5 Hz");
+  Serial.println("Display baud: 115200");
+  Serial.println("ADC fault confirm: 25 samples");
+  Serial.println("Notch: 50 Hz");
+  Serial.println("ECG band: 0.5-40 Hz");
+  Serial.println("QRS band: 5-20 Hz");
+  Serial.println("QRS integration: 76 ms");
+  Serial.println("Automatic start");
+  Serial.println("No push button");
+  Serial.println("AD8232 OUT -> GPIO32");
+  Serial.println("LO+ -> GPIO34");
+  Serial.println("LO- -> GPIO35");
+  Serial.println("SDN -> GPIO33");
+#if USE_WIFI
+  Serial.println("WiFi: ON (TCP streaming enabled)");
+#else
+  Serial.println("WiFi: OFF");
+#endif
+  Serial.println("================================");
+
+  Serial2.println("STATE=STARTING");
+}
+
+// ================= LOOP =================
+
+void loop() {
+
+#if USE_WIFI
+  maintainWiFi();
+#endif
+
+  uint32_t nowUs =
+    micros();
+
+  if ((int32_t)(nowUs - nextSampleUs) < 0) {
+    return;
+  }
+
+  // Keep the 500 Hz timing reference.
+  nextSampleUs += SAMPLE_PERIOD_US;
+
+  sampleCounter++;
+
+  bool currentLeadOff =
+    leadOff();
+
+  // ---------- LEAD-OFF FILTERING ----------
+  // LO+ / LO- can briefly glitch. Never erase BPM/RR because of one
+  // transient sample. Require 25 consecutive lead-off samples first.
+  if (currentLeadOff) {
+
+    if (leadOffCount < FAULT_CONFIRM_SAMPLES) {
+      leadOffCount++;
+    }
+
+    if (leadOffCount >= FAULT_CONFIRM_SAMPLES) {
+
+      if (!leadOffLatched) {
+        resetProcessing();
+        leadOffLatched = true;
+        latestBPM = 0.0f;
+        latestRR = 0.0f;
+        latestQuality = 0.0f;
+#if USE_WIFI
+        // Close the backend recording as soon as the debounced lead-off edge
+        // is confirmed, without waiting for the next one-second status tick.
+        sendPythonPacket(0.0f, 0.0f, 0.0f);
+#endif
+      }
+
+      if (millis() - lastStatusMs >= STATUS_PERIOD_MS) {
+        lastStatusMs = millis();
+        Serial.println("LEAD_OFF_CONFIRMED");
+        sendStatusToDisplay("LEAD_OFF");
+      }
+    }
+
+    latestRaw = (float)analogRead(ECG_PIN);
+    return;
+  }
+
+  // A valid LO state breaks the consecutive lead-off condition. If a real
+  // lead-off had been confirmed, start a clean learning cycle.
+  leadOffCount = 0;
+
+  if (leadOffLatched) {
+    resetProcessing();
+    leadOffLatched = false;
+    Serial2.println("STATE=RELEARNING");
+    Serial.println("STATE=RELEARNING");
+    return;
+  }
+
+  // ---------- RAW ----------
+  int rawADC =
+    analogRead(ECG_PIN);
+
+  latestRaw =
+    (float)rawADC;
+
+  // ---------- ADC SATURATION FILTERING ----------
+  // A single ADC rail sample is not enough to declare a hardware fault.
+  // Preserve the current BPM/RR through short ADC glitches.
+  if (adcSaturated(rawADC)) {
+
+    if (adcFaultCount < FAULT_CONFIRM_SAMPLES) {
+      adcFaultCount++;
+    }
+
+    if (adcFaultCount >= FAULT_CONFIRM_SAMPLES) {
+
+      if (!adcFaultLatched) {
+        resetProcessing();
+        adcFaultLatched = true;
+        latestBPM = 0.0f;
+        latestRR = 0.0f;
+        latestQuality = 0.0f;
+      }
+
+      if (millis() - lastStatusMs >= STATUS_PERIOD_MS) {
+        lastStatusMs = millis();
+        Serial.print("ADC_INPUT_FAULT RAW=");
+        Serial.print(rawADC);
+        Serial.print(" COUNT=");
+        Serial.println(adcFaultCount);
+        sendStatusToDisplay("ADC_INPUT_FAULT");
+      }
+    }
+
+    // Never feed a rail value into the filters.
+    return;
+  }
+
+  // A valid ADC sample breaks the consecutive-fault condition. If a
+  // persistent fault had been confirmed, start a clean learning cycle.
+  adcFaultCount = 0;
+
+  if (adcFaultLatched) {
+    resetProcessing();
+    adcFaultLatched = false;
+    Serial2.println("STATE=RELEARNING");
+    Serial.println("STATE=RELEARNING");
+    return;
+  }
+
+  float raw =
+    (float)rawADC;
+
+  // ---------- MAIN ECG ----------
+  float filtered =
+    processMainECG(raw);
+
+  latestFiltered =
+    filtered;
+
+  // ---------- QRS ----------
+  float qrs =
+    processQRS(filtered);
+
+  latestQRS =
+    qrs;
+
+  // ---------- LEARNING ----------
+  updateLearning(qrs);
+
+  // ---------- ADAPTIVE THRESHOLD ----------
+  updateAdaptiveThreshold(qrs);
+
+  // ---------- R-PEAK ----------
+  detectRPeak(
+    qrs,
+    nowUs
+  );
+
+  // ---------- QUALITY ----------
+  updateQuality(filtered);
+
+  // ---------- DISPLAY ----------
+  // Keep ECG processing at 500 Hz, but send only 5 packets/second to the
+  // Arduino UNO/TFT. This prevents UART backlog and TFT redraw overload.
+  if ((sampleCounter % DISPLAY_DECIMATION) == 0UL) {
+    sendSampleToDisplay();
+  }
+
+#if USE_WIFI
+  sendPythonPacket(
+    raw,
+    filtered,
+    qrs
+  );
+#endif
+
+  // ---------- STATUS ----------
+  if (millis() - lastStatusMs >= STATUS_PERIOD_MS) {
+
+    lastStatusMs =
+      millis();
+
+    Serial.print("BPM=");
+    Serial.print(latestBPM, 1);
+
+    Serial.print(" RR=");
+    Serial.print(latestRR, 1);
+
+    Serial.print(" QUALITY=");
+    Serial.print(latestQuality, 0);
+
+    Serial.print(" LEARNING=");
+    Serial.print(detectorReady ? 0 : 1);
+
+    Serial.print(" SAMPLES=");
+    Serial.println(sampleCounter);
+
+    sendStatusToDisplay(
+      "MEASURING"
+    );
+  }
+}
+
