@@ -8,6 +8,19 @@ PulseBridge is an educational ECG monitoring prototype built around an ESP32, an
 
 *Captured in standby with no ECG device connected; no patient readings are shown.*
 
+## Project photos and interface
+
+These photos show the assembled prototype and software screens. Live dashboard screenshots include development-session values for interface illustration; they are not clinical measurements or diagnostic results.
+
+| Component | Photo |
+| --- | --- |
+| AD8232, ESP32, Arduino Uno, and TFT setup | ![PulseBridge hardware setup](docs/images/hardware-setup.jpg) |
+| 2.4-inch TFT running ECGenius | ![ECGenius TFT display](docs/images/tft-display.jpg) |
+| PulseBridge overview dashboard | ![PulseBridge dashboard overview](docs/images/dashboard-overview-live.png) |
+| PulseBridge live ECG monitor | ![PulseBridge live monitor](docs/images/live-monitoring.png) |
+
+See [hardware/wiring.md](hardware/wiring.md) for the AD8232-to-ESP32 pin map, ESP32-to-Uno UART connection, shared ground, and TFT shield notes.
+
 > **Not for diagnosis or treatment.** This prototype is not clinically validated. It does not diagnose conditions or measure blood pressure. Do not use it to make medical decisions. Seek professional care for health concerns; severe symptoms require urgent local emergency care.
 
 ## Features
