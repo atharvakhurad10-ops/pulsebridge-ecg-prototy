@@ -20,6 +20,7 @@ from typing import Literal
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
+from app.pairing import pairing_info, start_discovery
 from app.ai.provider import AIProviderError, get_provider, provider_is_configured
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -265,9 +266,17 @@ async def serve_esp32(reader: asyncio.StreamReader, writer: asyncio.StreamWriter
                 # End the recording at electrode removal, not at a BPM change.
                 await flush()
                 await end_session("completed")
+                previous_sequence = None
                 continue
+            if previous_sequence is not None and seq <= previous_sequence:
+                if seq == previous_sequence:
+                    continue
+                await flush()
+                await end_session("interrupted")
+                previous_sequence = None
             await start_session()
             if previous_sequence is not None and seq > previous_sequence + 1:
+                await flush()
                 gaps += seq - previous_sequence - 1
             previous_sequence = seq
             if seq_first is None:
@@ -280,7 +289,7 @@ async def serve_esp32(reader: asyncio.StreamReader, writer: asyncio.StreamWriter
             lead_off = bool(lead_v)
             if len(filtered) >= 100:
                 await flush()
-    except (ConnectionError, asyncio.CancelledError):
+    except (ConnectionError, ValueError, asyncio.CancelledError):
         pass
     finally:
         await flush()
@@ -310,16 +319,30 @@ async def lifespan(_: FastAPI):
         con.execute("UPDATE recording_sessions SET ended_at=?, status='interrupted' WHERE status='recording'",
             (datetime.now(timezone.utc).isoformat(),))
     server = await asyncio.start_server(serve_esp32, TCP_HOST, TCP_PORT, limit=1024) if TCP_ENABLED else None
-    yield
-    if server:
-        server.close()
-        await server.wait_closed()
+    discovery = None
+    _.state.pairing_key = None
+    if server and TCP_PORT == 8080:
+        try:
+            discovery, _.state.pairing_key = await start_discovery(DB_PATH.parent)
+        except (OSError, ValueError) as exc:
+            print("Discovery unavailable:", exc)
+    try:
+        yield
+    finally:
+        if discovery:
+            discovery.close()
+        if server:
+            server.close()
+            await server.wait_closed()
 
 
 app = FastAPI(title="PulseBridge ECG API", version="0.1.0", lifespan=lifespan)
 origins = [x.strip() for x in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",")]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
                    allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
+
+
+app.post("/api/v1/pairing")(pairing_info)
 
 
 @app.get("/api/v1/health")
@@ -330,7 +353,7 @@ def health() -> dict:
         db = "connected"
     except sqlite3.Error:
         db = "unavailable"
-    return {"api": "available", "database": db, "hardware": "unknown", "esp32_tcp_listener": "enabled" if TCP_ENABLED else "disabled", "device_id": DEVICE_ID, "ai": "configured" if provider_is_configured() else "disabled"}
+    return {"api": "available", "database": db, "hardware": "connected" if active_device_connections.get(DEVICE_ID) else "waiting", "discovery": bool(getattr(app.state, "pairing_key", None)), "recording": bool(active_device_sessions.get(DEVICE_ID)), "esp32_tcp_listener": "enabled" if TCP_ENABLED else "disabled", "device_id": DEVICE_ID, "ai": "configured" if provider_is_configured() else "disabled"}
 
 
 @app.post("/api/v1/ai/report/{device_id}")
