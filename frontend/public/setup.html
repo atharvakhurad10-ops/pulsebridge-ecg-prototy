@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PulseBridge · Board setup</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;background:#092130;color:#153546;margin:0;padding:5vh 16px}
+main{max-width:640px;background:#fcfefe;margin:auto;padding:clamp(20px,5vw,44px);border-radius:26px}
+a,b{color:#006e66}h1{font-size:32px;letter-spacing:-1px;margin-bottom:6px}
+p,small{color:#476477}label{display:block;font-weight:600;margin:16px 0}
+input,button{border:1px solid #bcd1d9;border-radius:10px;font:inherit;padding:12px;width:100%;margin:5px 0}
+button{cursor:pointer;background:#0a625c;color:white;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+#forget{background:white;color:#824335}
+output{display:block;background:#e5f6f3;padding:14px;border-radius:12px;margin:15px 0}
+</style></head>
+<body><main>
+<a href="/">← PulseBridge dashboard</a>
+<h1>Connect your ESP32</h1>
+<p>Use Chrome or Edge on the laptop running PulseBridge. Disconnect electrodes before USB setup. Connect the ESP32 with a USB data cable and close any serial monitor.</p>
+<details><summary>First installation or older firmware?</summary>
+<p>Run <b>Install-ESP32.bat</b> once for a classic ESP32 Dev Module. This replaces the sketch. Return here after it finishes. Later network changes only need this page.</p></details>
+<output id="status" aria-live="polite">Checking receiver…</output>
+<form autocomplete="off">
+<label>2.4 GHz Wi-Fi name<input id="ssid" required maxlength="32" placeholder="Network name" autocapitalize="none" spellcheck="false"></label>
+<label>Wi-Fi password<input id="pass" type="password" required minlength="8" maxlength="63" autocomplete="off"></label>
+<small>Use a trusted private network shared with the laptop. The password goes over USB to the board and is saved in its flash. Do not enter it in GitHub.</small>
+<button id="save" disabled>Choose USB port and pair</button>
+<button type="button" id="forget">Forget network on board</button>
+</form>
+<p id="result" role="status"></p>
+<script>
+const $=id=>document.getElementById(id);
+const enc=new TextEncoder();
+const hex=s=>Array.from(enc.encode(s),v=>v.toString(16).padStart(2,'0')).join('');
+let busy=false;
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function health(){
+  try{
+    const r=await fetch('/api/v1/health',{cache:'no-store'});
+    const d=await r.json();
+    $('status').textContent=(d.discovery?'Discovery ready':'Discovery unavailable')+' · '+(d.hardware==='connected'?'TCP device connected':'Waiting for device')+(d.recording?' · Recording':'');
+    $('save').disabled=busy||!d.discovery||!navigator.serial;
+  }catch{$('status').textContent='Start PulseBridge and open this page from the dashboard.';$('save').disabled=true}
+}
+async function pair(clear){
+  if(busy)return;
+  if(!navigator.serial){$('result').textContent='USB setup requires desktop Chrome or Edge on the local dashboard.';return}
+  if(!clear && (hex($('ssid').value).length>64||hex($('pass').value).length>126)){
+    $('result').textContent='Network name must fit 32 bytes and password 63 bytes.';return
+  }
+  let port,reader,writer,opened=false;
+  busy=true;$('save').disabled=true;$('forget').disabled=true;
+  try{
+    port=await navigator.serial.requestPort();
+    await port.open({baudRate:115200});opened=true;
+    reader=port.readable.getReader();writer=port.writable.getWriter();
+    let buffer='';
+    const read=async()=>{
+      const decoder=new TextDecoder();
+      while(true){
+        const {done,value}=await reader.read();if(done)return;
+        buffer=(buffer+decoder.decode(value,{stream:true})).slice(-2048);
+      }
+    };
+    read().catch(()=>{});
+    $('result').textContent='Checking PulseBridge firmware…';
+    for(let i=0;i<12&&!buffer.includes('PB1:READY');i++){
+      await writer.write(enc.encode('\nPB1?\n'));await sleep(500);
+    }
+    if(!buffer.includes('PB1:READY'))throw Error('No PulseBridge reply. Check the selected port and install the new firmware once.');
+    let cmd='PB1:CLEAR';
+    if(!clear){
+      const res=await fetch('/api/v1/pairing',{method:'POST',headers:{'X-PulseBridge':'usb'}});
+      const d=await res.json();if(!res.ok)throw Error(d.detail);
+      cmd='PB1:SET:'+hex($('ssid').value)+':'+hex($('pass').value)+':'+d.key+':'+d.addresses[0];
+    }
+    buffer='';
+    await writer.write(enc.encode(cmd+'\n'));
+    for(let i=0;i<30&&!/PB1:(SAVED|CLEARED|INVALID)/.test(buffer);i++)await sleep(150);
+    if(!buffer.includes(clear?'PB1:CLEARED':'PB1:SAVED'))throw Error('The board did not confirm the change. Check Wi-Fi details and retry.');
+    $('result').textContent=clear?'Saved profile removed.':'Saved on board. Check the connection status above. If still waiting, verify the password, shared network and firewall.';
+  }catch(e){$('result').textContent=e.message}
+  finally{
+    $('pass').value='';
+    if(reader){await reader.cancel().catch(()=>{});reader.releaseLock()}
+    if(writer)writer.releaseLock();
+    if(opened)await port.close().catch(()=>{});
+    busy=false;$('forget').disabled=false;health();
+  }
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();pair(false)};
+$('forget').onclick=()=>{if(confirm('Remove this ESP32’s saved Wi-Fi and pairing profile?'))pair(true)};
+if(!navigator.serial)$('result').textContent='Use Chrome or Edge with Web Serial enabled.';
+health();setInterval(health,2500);
+</script></main></body></html>
