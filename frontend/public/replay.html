@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PulseBridge · Replay lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#07121e;color:#ecf5fc;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:24px 4vw}
+header,section,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+header{border-bottom:1px solid #213449;padding-bottom:20px}
+b{font-size:19px;letter-spacing:-.6px}
+svg{vertical-align:middle;margin-right:10px}
+h1{font-size:clamp(30px,4vw,44px);letter-spacing:-.05em;margin:22px 0 0}
+p,small,label,footer{color:#abc0d3}
+p{margin:4px 0 20px}
+button,select{background:#16293d;color:#eef7ff;border:1px solid #30465d;border-radius:9px;padding:10px 15px;font:600 14px system-ui;cursor:pointer}
+button:hover,select:hover{border-color:#59e8c1}
+button:disabled{opacity:.45;cursor:default}
+.primary{background:#62ebc6;color:#052420;border-color:transparent}
+#source{color:#65efd0;font:600 12px monospace;letter-spacing:1px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}
+article,.scope{background:#0d1d2d;border:1px solid #23384d;border-radius:15px;padding:16px}
+strong{display:block;font:500 clamp(19px,2.5vw,28px) monospace;margin-top:5px}
+.scope{padding:18px}
+section{justify-content:space-between}
+canvas{width:100%;height:335px;display:block;cursor:crosshair;margin:12px 0;touch-action:pan-y}
+input{accent-color:#59e8c1}
+#seek{flex:1;min-width:100px}
+output{font:14px monospace;color:#bde0ff}
+#measure{display:block;color:#ffd18c;margin:12px 0}
+footer{font-size:13px;margin:18px 0}
+#err{color:#ffac99}
+@media(max-width:650px){.stats{grid-template-columns:1fr 1fr}article,.scope{padding:11px}button,select{padding:9px}canvas{height:290px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<b><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#62ebc6"/><path d="M4 18h8l4-10 5 20 4-10h7" stroke="#082333" stroke-width="2.4" fill="none"/></svg>pulsebridge</b>
+<div class="row"><button id="demo">Reset demo</button><button id="open" class="primary">Open session CSV</button><input type="file" id="file" accept=".csv" hidden></div>
+</header>
+<h1>Signal replay lab</h1>
+<p>Compare the ESP32 channels and inspect timing. Open a PulseBridge session export to replace the demo.</p>
+<div id="err" role="alert"></div>
+<section><span id="source"></span><small>Local playback · Educational prototype · No diagnosis</small></section>
+<div class="stats">
+<article><small>Duration</small><strong id="duration"></strong></article>
+<article><small>Samples received</small><strong id="count"></strong></article>
+<article><small>Missing indices</small><strong id="lost"></strong></article>
+<article><small>Sequence coverage</small><strong id="coverage"></strong></article>
+</div>
+<div class="scope">
+<section>
+<div class="row"><span style="color:#62ebc6">● Filtered</span><label style="color:#92baff"><input type="checkbox" id="raw" checked> Raw</label><span style="color:#ffb881">▧ Gap</span></div>
+<label>Window <select id="span"><option value="1">1 s</option><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option></select></label>
+</section>
+<canvas id="plot" aria-label="Signal traces in ADC counts over time. Select two samples to measure their separation."></canvas>
+<div class="row"><button id="play" class="primary">▶ Play</button><select id="speed" aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+<input type="range" id="seek" min="0" step=".001" value="0" aria-label="Window start"><output id="time"></output></div>
+</div>
+<section style="margin-top:16px"><output id="measure" aria-live="polite"></output><div class="row"><button id="clear">Clear marks</button><button id="png">Save trace PNG</button></div></section>
+<footer><span>Both traces use the same ADC scale. Gaps indicate skipped sample indices.</span><span>No uploads · No automatic saving</span></footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const plot = $('plot'), ctx = plot.getContext('2d');
+const columns = 'sample_index,time_seconds,filtered_adc,raw_adc,qrs,firmware_bpm,rr_ms,signal_quality_percent,lead_status';
+function parseCSV(text) {
+  const lines = text.trim().split(/\r?\n/);
+  if (lines.shift() !== columns || lines.length < 2) throw Error('Choose a PulseBridge CSV with at least two samples.');
+  const data = [];
+  for (const line of lines) {
+    const fields = line.split(',');
+    const [i,t,y] = fields.map(Number);
+    const raw = fields[3] === '' ? null : Number(fields[3]);
+    const prev = data.at(-1);
+    if (fields.length !== 9 || fields.slice(0,3).some(s => !s.trim()) ||
+        !Number.isSafeInteger(i) || i<0 || !Number.isFinite(t) || t<0 || t>1e9 ||
+        !Number.isFinite(y) || Math.abs(y)>1e9 ||
+        (raw!==null && (!Number.isFinite(raw) || Math.abs(raw)>1e9)) ||
+        (prev && (i<=prev.i || t<=prev.t))) {
+      throw Error('Invalid or out-of-order data on CSV line '+(data.length+2)+'.');
+    }
+    data.push({i,t,y,raw});
+  }
+  return data;
+}
+function synthetic() {
+  const data = [];
+  for(let i=0;i<15000;i++){
+    if(i>=1500 && i<1600) continue;
+    const t=i/500, phase=t%0.8;
+    const pulse=(center,width)=>Math.exp(-(((phase-center)/width)**2));
+    const y=Math.round(2000+60*pulse(.12,.032)-100*pulse(.235,.012)+540*pulse(.26,.011)-155*pulse(.29,.016)+135*pulse(.49,.067));
+    data.push({i,t,y,raw:Math.round(y+75*Math.sin(3*t)+26*Math.sin(314*t))});
+  }
+  return data;
+}
+let data, marks, duration, offset, lo, hi, playing=false, last, frame, request=0;
+function install(rows,demo){
+  pause();
+  data=rows; marks=[]; offset=0;
+  duration=data.at(-1).t-data[0].t;
+  const total=data.at(-1).i-data[0].i+1;
+  $('source').textContent=demo?'SYNTHETIC DEMO · 500 HZ · INTENTIONAL GAP':'IMPORTED SESSION · CSV';
+  $('duration').textContent=duration.toFixed(3)+' s';
+  $('count').textContent=data.length.toLocaleString();
+  $('lost').textContent=(total-data.length).toLocaleString();
+  $('coverage').textContent=(100*data.length/total).toFixed(2)+'%';
+  $('raw').disabled=!data.some(p=>p.raw!==null);
+  $('raw').checked=!$('raw').disabled;
+  $('err').textContent='';
+  scale();
+}
+function scale(){
+  lo=Infinity; hi=-Infinity;
+  for(const p of data){
+    lo=Math.min(lo,p.y);hi=Math.max(hi,p.y);
+    if($('raw').checked && p.raw!==null){lo=Math.min(lo,p.raw);hi=Math.max(hi,p.raw)}
+  }
+  const pad=Math.max(1,(hi-lo)*.1);
+  lo-=pad; hi+=pad;
+  draw();
+}
+const span=()=>Math.min(duration,+$('span').value);
+const limit=()=>duration-span();
+function lower(time){
+  let a=0,b=data.length;
+  while(a<b){const m=(a+b)>>1;if(data[m].t<time)a=m+1;else b=m}
+  return a;
+}
+function draw(){
+  offset=Math.max(0,Math.min(offset,limit()));
+  $('seek').max=limit(); $('seek').value=offset;
+  $('play').disabled=limit()===0;
+  $('time').textContent=offset.toFixed(3)+' s';
+  const w=plot.clientWidth,h=plot.clientHeight,dpr=window.devicePixelRatio||1;
+  if(plot.width!==Math.round(w*dpr)||plot.height!==Math.round(h*dpr)){
+    plot.width=Math.round(w*dpr);plot.height=Math.round(h*dpr);
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#081623';ctx.fillRect(0,0,w,h);
+  const start=data[0].t+offset, end=start+span();
+  const x=t=>48+(t-start)/span()*(w-62);
+  const y=v=>26+(hi-v)/(hi-lo)*(h-55);
+  ctx.font='11px monospace';
+  ctx.fillStyle='#adc5db';
+  ctx.fillText('ADC',7,15);
+  ctx.fillText($('source').textContent+' / EDUCATIONAL',48,15, w-60);
+  ctx.strokeStyle='#1b3448';ctx.beginPath();
+  for(let n=0;n<=8;n++){
+    const v=lo+(hi-lo)*n/8;
+    ctx.moveTo(48,y(v));ctx.lineTo(w-14,y(v));
+    if(n%2===0)ctx.fillText(Math.round(v),6,y(v)+4,39);
+  }
+  for(let n=0;n<=50;n++){
+    const t=start+span()*n/50;
+    ctx.moveTo(x(t),26);ctx.lineTo(x(t),h-29);
+    if(n%(w<520?25:10)===0)ctx.fillText((t-data[0].t).toFixed(2)+'s',Math.min(x(t)-10,w-50),h-9,49);
+  }
+  ctx.stroke();
+  const a=Math.max(0,lower(start)-1),b=Math.min(data.length,lower(end)+1);
+  ctx.save();ctx.beginPath();ctx.rect(48,25,w-62,h-53);ctx.clip();
+  ctx.fillStyle='#ffab5838';
+  for(let j=a+1;j<b;j++){
+    if(data[j].i-data[j-1].i>1)ctx.fillRect(x(data[j-1].t),26,Math.max(2,x(data[j].t)-x(data[j-1].t)),h-55);
+  }
+  function trace(key,color,width){
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+    let previous;
+    for(let j=a;j<b;j++){
+      const p=data[j];
+      if(p[key]===null){previous=null;continue}
+      if(previous && previous.i+1===p.i)ctx.lineTo(x(p.t),y(p[key]));
+      else ctx.moveTo(x(p.t),y(p[key]));
+      previous=p;
+    }
+    ctx.stroke();
+  }
+  if($('raw').checked)trace('raw','#729fe2',1);
+  trace('y','#62ebc6',1.8);
+  ctx.fillStyle='#ffd18c';
+  for(const p of marks){
+    ctx.fillRect(x(p.t)-.75,26,1.5,h-55);
+    ctx.beginPath();ctx.arc(x(p.t),y(p.y),4,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
+  const [p,q]=marks;
+  $('measure').textContent=!p?'Select two points on the trace to measure an interval.':
+    !q?'A · '+(p.t-data[0].t).toFixed(3)+' s · '+p.y+' ADC. Select point B.':
+    'Δt '+(Math.abs(q.t-p.t)*1000).toFixed(1)+' ms · B − A '+(q.y-p.y).toFixed(1)+' filtered ADC';
+  $('clear').disabled=!p;
+}
+function pause(){
+  playing=false; cancelAnimationFrame(frame); $('play').textContent='▶ Play';
+}
+function tick(now){
+  if(!playing)return;
+  offset+=(now-last)*.001*Number($('speed').value);last=now;
+  draw();
+  if(offset>=limit())pause();else frame=requestAnimationFrame(tick);
+}
+$('play').onclick=()=>{
+  if(playing)return pause();
+  if(offset>=limit())offset=0;
+  playing=true;last=performance.now();$('play').textContent='Ⅱ Pause';frame=requestAnimationFrame(tick);
+};
+$('seek').oninput=()=>{pause();offset=+$('seek').value;draw()};
+$('span').onchange=()=>{pause();draw()};
+$('raw').onchange=scale;
+$('clear').onclick=()=>{marks=[];draw()};
+plot.onclick=e=>{
+  pause();
+  const ratio=(e.offsetX-48)/(plot.clientWidth-62);
+  if(ratio<0||ratio>1)return;
+  const t=data[0].t+offset+ratio*span(), j=lower(t);
+  const p=[data[j-1],data[j]].filter(Boolean).sort((a,b)=>Math.abs(a.t-t)-Math.abs(b.t-t))[0];
+  if(Math.abs(p.t-t)>span()*8/(plot.clientWidth-62)){
+    $('measure').textContent='No nearby sample. Select a point outside the gap.';return;
+  }
+  if(marks.length===2)marks=[];
+  marks.push(p);draw();
+};
+$('png').onclick=()=>{
+  const link=document.createElement('a');
+  link.download='pulsebridge-trace.png';link.href=plot.toDataURL();link.click();
+};
+$('demo').onclick=()=>{request++;install(synthetic(),true)};
+$('open').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+  const file=$('file').files[0];if(!file)return;
+  const id=++request;
+  $('file').value='';pause();
+  try{
+    if(file.size>16*1024*1024)throw Error('Choose a session export up to 16 MiB.');
+    const text=await file.text();
+    if(id===request)install(parseCSV(text),false);
+  }catch(error){if(id===request)$('err').textContent=error.message+' Previous trace retained.'}
+};
+window.addEventListener('resize',draw);
+install(synthetic(),true);
+</script>
+</body>
+</html>
