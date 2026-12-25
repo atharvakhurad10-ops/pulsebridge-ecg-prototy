@@ -33,6 +33,15 @@ See [hardware/wiring.md](hardware/wiring.md) for the AD8232-to-ESP32 pin map, ES
 - BPM reference guidance uses a broad adult resting reference and includes context cautions; it is not a diagnosis.
 - Windows launch and stop scripts for a local development setup.
 
+## Replay lab
+
+Open **ECG sessions → Open replay lab** or open [frontend/public/replay.html](frontend/public/replay.html) directly in a browser after downloading the project. The standalone lab needs no server or hardware.
+
+1. In the synthetic demo, inspect the shaded break near 3 seconds. The generator omits 100 indices at 500 Hz. Coverage measures the share of expected indices received between the first and last samples. It says nothing about clinical signal quality.
+2. Click two successive filtered peaks (near 0.26 and 1.06 seconds) to measure about 800 ms. Zoom to a one-second window for finer placement. Marks snap to samples. The time difference includes any gaps between marks.
+3. Toggle raw data to inspect noise. Play at 0.25× to 4×, or drag the slider to move the window. Playback stops when the last sample is visible. Select a shorter window if the recording already fits.
+4. For a saved recording, use **View graph → CSV samples**, then **Open session CSV** in the lab. Use an unchanged PulseBridge export up to 16 MiB with strictly increasing timestamps and indices. Files stay in browser memory. **Save trace PNG** downloads the visible plot, which may contain sensitive data. Keep exports private.
+
 ## Start on Windows
 
 Install Python 3, Node.js LTS, and Git first. Connect the ESP32 to the same 2.4 GHz Wi-Fi network as the computer. From PowerShell, run:
