@@ -116,13 +116,21 @@ npm run dev -- --host 127.0.0.1 --port 5173
 
 Open `http://localhost:5173/`.
 
-## Optional AI provider
+## Built-in assistant and optional Ollama
+
+**Health assistant → Built-in guide only** runs without an AI service. The guide uses a small supervised nearest-neighbour text classifier. It fits TF-IDF word and character features to 92 original labeled questions in nine categories when first used. The examples and training code are in [guide.py](backend/app/ai/guide.py). The guide retrieves short English, Hindi and Marathi explanations and declines uncertain matches. Its topics cover ECG basics, BPM and RR, signal quality, sampling, ADC filtering, pairing, replay, the demo and local time.
+
+The classifier only routes text questions. It does not learn from your chat history, analyze ECGs or detect medical emergencies. Keyword notices cannot recognize every symptom. Never wait for this app in an emergency.
+
+With Ollama available, full chat uses Gemma's existing weights. The local adapter calls the native loopback chat endpoint directly, disables thinking, uses CPU inference and keeps the model warm for ten minutes. On a failed or incomplete answer, PulseBridge labels its fallback as the built-in guide. Saved reports format measurements locally and request only a short educational explanation using the source, sampling rate and duration. A local summary remains available if inference fails.
+
+### Model setup
 
 Offline explanations work immediately. For optional local chat and report generation, install [Ollama](https://ollama.com/) on the laptop and run `ollama pull gemma4:e2b` once if you want that model. The download uses disk space and network data. The Windows launcher detects Ollama and attempts to start a loopback-only server. The model list check confirms availability, not successful inference.
 
 To use an existing model, copy backend/.env.example to backend/.env, set AI_ENABLED=true and AI_MODEL to its exact installed name. Keep any provider keys on the backend. A hosted provider may charge for requests.
 
-The dashboard sends the current question, laptop time and selected context to the configured provider. Conversation history and device context default to off. Generating a report includes a snapshot from the latest recording. Restart both frontend and backend after updating. Avoid adding patient names or identifying information. AI output is educational and may be wrong.
+Full chat may send the current question, laptop time and selected context to the configured provider. Conversation history and device context default to off. Generating a report includes a snapshot from the latest recording. Restart both frontend and backend after updating. Avoid adding patient names or identifying information. AI output is educational and may be wrong.
 
 ## Privacy and repository hygiene
 
