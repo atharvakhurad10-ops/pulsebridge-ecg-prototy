@@ -896,7 +896,7 @@ void tcpStreamTask(void*) {
     bool formatOk = true;
     for (int i = 0; i < count; i++) {
       int length = snprintf(payload + used, sizeof(payload) - used,
-        "%lu,%lu,%.2f,%.4f,%.6f,%.2f,%.2f,%.1f,%u\n",
+        "%lu,%lu,%.2f,%.4f,%.6f,%.1f,%.1f,%.0f,%u\n",
         (unsigned long)batch[i].sequence, (unsigned long)batch[i].deviceUs,
         batch[i].raw, batch[i].filtered, batch[i].qrs, batch[i].bpm, batch[i].rr,
         batch[i].quality, (unsigned)batch[i].leadOff);
