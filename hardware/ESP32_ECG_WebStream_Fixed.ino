@@ -21,8 +21,7 @@
     local-maximum detection.
   - The local-maximum detector explicitly advances both peak
     history variables on every sample.
-  - Wi-Fi is OFF by default during hardware/BPM testing so that
-    network connection attempts cannot disturb the 500 Hz loop.
+  - Wi-Fi is configured from the PulseBridge dashboard over USB.
 
   Engineering/educational prototype; not a clinically validated
   diagnostic device.
@@ -30,11 +29,9 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
-#if __has_include("secrets.h")
-#include "secrets.h"
-#else
-#include "secrets.example.h"
-#endif
+#include <Preferences.h>
+#include <WiFiUdp.h>
+#include <mbedtls/md.h>
 #include <stdio.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -42,14 +39,11 @@
 
 // ================= USER CONFIGURATION =================
 // Keep Wi-Fi OFF while testing BPM locally.
-// Change to 1 later when Python TCP streaming is required.
+// USB provisioning and streaming are enabled by default.
 #define USE_WIFI 1
 
 #if USE_WIFI
-const char* WIFI_SSID = ECG_WIFI_SSID;
-const char* WIFI_PASSWORD = ECG_WIFI_PASSWORD;
-const char* PYTHON_SERVER_IP = ECG_SERVER_IP;
-const uint16_t PYTHON_SERVER_PORT = ECG_SERVER_PORT;
+const uint16_t PYTHON_SERVER_PORT = 8080;
 WiFiClient pythonClient;
 struct TcpSample {
   uint32_t sequence;
@@ -716,6 +710,107 @@ void sendSampleToDisplay() {
 
 #if USE_WIFI
 
+// USB provisioning runs in the network task. Never print credentials.
+Preferences prefs;
+String pairKey, hostHint;
+bool haveProfile = false;
+
+String decodeHex(const String &hex) {
+  String out;
+  if (hex.length() % 2) return "";
+  for (unsigned i=0; i<hex.length(); i+=2) {
+    if (!isxdigit(hex[i]) || !isxdigit(hex[i+1])) return "";
+    char ch = strtoul(hex.substring(i,i+2).c_str(), nullptr, 16);
+    if (!ch) return "";
+    out += ch;
+  }
+  return out;
+}
+
+bool applyProfile(String line, bool save) {
+  int a=line.indexOf(':'), b=line.indexOf(':',a+1), c=line.indexOf(':',b+1);
+  if (a<=0 || b<=a || c<=b) return false;
+  String name=decodeHex(line.substring(0,a)), password=decodeHex(line.substring(a+1,b));
+  String key=line.substring(b+1,c), hint=line.substring(c+1);
+  IPAddress ip;
+  if (!name.length() || name.length()>32 || password.length()<8 || password.length()>63 ||
+      key.length()!=64 || !ip.fromString(hint)) return false;
+  for (int i=0;i<64;i++) if (!isxdigit(key[i])) return false;
+  if (save && prefs.putString("profile",line)!=line.length()) return false;
+  pairKey=key;
+  hostHint=hint;
+  haveProfile=true;
+  if (save) {
+    tcpStreamConnected=false;
+    pythonClient.stop();
+    WiFi.disconnect();
+  }
+  WiFi.begin(name.c_str(),password.c_str());
+  return true;
+}
+
+void usbSettings() {
+  static String line;
+  while (Serial.available()) {
+    char ch=Serial.read();
+    if (ch=='\n') {
+      if (line=="PB1?") Serial.println("PB1:READY");
+      if (line.startsWith("PB1:SET:")) {
+        bool ok=applyProfile(line.substring(8),true);
+        Serial.println(ok?"PB1:SAVED":"PB1:INVALID");
+      }
+      if (line=="PB1:CLEAR") {
+        prefs.remove("profile");
+        tcpStreamConnected=false;
+        pythonClient.stop();
+        haveProfile=false;
+        WiFi.disconnect(false,true);
+        Serial.println("PB1:CLEARED");
+      }
+      line="";
+    } else if (ch!='\r' && line.length()<340) line+=ch;
+  }
+}
+
+// Challenge the paired computer on the local network. Never send the key over Wi-Fi.
+bool locateReceiver(IPAddress &ip) {
+  WiFiUDP udp;
+  if (!udp.begin(38082)) return false;
+  char nonce[33];
+  snprintf(nonce,sizeof(nonce),"%08lx%08lx%08lx%08lx",(unsigned long)esp_random(),
+    (unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random());
+  String query=String("PB1 ")+nonce;
+  IPAddress hint;
+  hint.fromString(hostHint);
+  for (IPAddress target : {hint, WiFi.broadcastIP()}) {
+    udp.beginPacket(target,38081);
+    udp.print(query);
+    udp.endPacket();
+  }
+  uint32_t start=millis();
+  while (millis()-start<650) {
+    if (udp.parsePacket()) {
+      ip=udp.remoteIP();
+      char answer[66]={};
+      int n=udp.read((uint8_t*)answer,65);
+      if (n!=64) continue;
+      String msg=query+" "+ip.toString();
+      unsigned char mac[32];
+      if (mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
+          (const unsigned char*)pairKey.c_str(),pairKey.length(),
+          (const unsigned char*)msg.c_str(),msg.length(),mac)!=0) continue;
+      char expected[65];
+      for (int i=0;i<32;i++) snprintf(expected+2*i,3,"%02x",mac[i]);
+      if (memcmp(answer,expected,64)==0) {
+        hostHint=ip.toString();
+        return true;
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(15));
+  }
+  return false;
+}
+
 void maintainWiFi() {
 
   static bool reportedConnected = false;
@@ -761,7 +856,9 @@ void tcpStreamTask(void*) {
   TcpSample sample;
   TcpSample batch[10];
   for (;;) {
-    if (WiFi.status() != WL_CONNECTED) {
+    usbSettings();
+    if (!haveProfile || WiFi.status() != WL_CONNECTED) {
+      if (tcpStreamConnected) pythonClient.stop();
       tcpStreamConnected = false;
       xQueueReset(tcpSampleQueue);
       vTaskDelay(pdMS_TO_TICKS(100));
@@ -776,7 +873,8 @@ void tcpStreamTask(void*) {
         continue;
       }
       lastTcpAttempt = now;
-      if (!pythonClient.connect(PYTHON_SERVER_IP, PYTHON_SERVER_PORT, 1000)) {
+      IPAddress receiver;
+      if (!locateReceiver(receiver) || !pythonClient.connect(receiver, PYTHON_SERVER_PORT, 1000)) {
         Serial.println("TCP_CONNECT_FAILED");
         vTaskDelay(pdMS_TO_TICKS(100));
         continue;
@@ -850,10 +948,12 @@ void setup() {
 #if USE_WIFI
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.persistent(false);
+  prefs.begin("pulsebridge",false);
+  if (!applyProfile(prefs.getString("profile",""),false)) Serial.println("PB1:SETUP_REQUIRED");
   tcpSampleQueue = xQueueCreate(128, sizeof(TcpSample));
   if (tcpSampleQueue != nullptr) {
-    xTaskCreatePinnedToCore(tcpStreamTask, "ecg_tcp_stream", 4096, nullptr, 1, nullptr, 0);
+    xTaskCreatePinnedToCore(tcpStreamTask, "ecg_tcp_stream", 10240, nullptr, 1, nullptr, 0);
   } else {
     Serial.println("TCP_QUEUE_CREATE_FAILED");
   }
