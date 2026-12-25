@@ -22,6 +22,37 @@ class TextProvider:
         raise NotImplementedError
 
 
+class LocalOllama(TextProvider):
+    """Use the native loopback endpoint and avoid system proxy settings."""
+    def __init__(self, base_url: str, model: str):
+        self.url = f"http://127.0.0.1:{urlparse(base_url).port}/api/chat"
+        self.model = model
+
+    def complete(self, instructions: str, prompt: str) -> str:
+        # Keep the system instructions and question, trim old history first.
+        user = json.loads(prompt)
+        while user.get("previous") and len(json.dumps(user, ensure_ascii=False)) > 4600:
+            user["previous"].pop(0)
+        payload = {
+            "model": self.model, "stream": False, "think": False, "keep_alive": "10m",
+            "messages": [{"role": "system", "content": instructions},
+                         {"role": "user", "content": json.dumps(user, ensure_ascii=False)}],
+            "options": {"temperature": 0.15, "num_ctx": 4096, "num_predict": 360, "num_gpu": 0},
+        }
+        client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        request = urllib.request.Request(self.url, data=json.dumps(payload).encode(),
+                                         headers={"Content-Type": "application/json"})
+        try:
+            with client.open(request, timeout=75) as response:
+                result = json.load(response)
+            answer = result.get("message", {}).get("content")
+            if isinstance(answer, str) and answer.strip() and result.get("done_reason") != "length":
+                return answer.strip()
+            raise AIProviderError("Incomplete local answer")
+        except (OSError, ValueError, AttributeError) as error:
+            raise AIProviderError("Local model unavailable") from error
+
+
 class ResponsesAPIProvider(TextProvider):
     def __init__(self, base_url: str, model: str, api_key: str, api_style: str = "responses", timeout: float = 90.0):
         self.api_style = api_style
@@ -88,5 +119,9 @@ def provider_is_configured() -> bool:
 def get_provider() -> TextProvider:
     if not provider_is_configured():
         raise AIProviderError("AI is not enabled or provider settings are incomplete")
+    base = urlparse(os.environ["AI_BASE_URL"])
+    if (base.hostname in {"localhost", "127.0.0.1"} and base.scheme == "http"
+            and base.port == 11434 and os.getenv("AI_API_STYLE") == "chat_completions"):
+        return LocalOllama(os.environ["AI_BASE_URL"], os.environ["AI_MODEL"])
     return ResponsesAPIProvider(os.environ["AI_BASE_URL"], os.environ["AI_MODEL"],
                                 os.getenv("AI_API_KEY", ""), os.getenv("AI_API_STYLE", "responses").lower())
