@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -14,7 +15,9 @@ import webbrowser
 ROOT = Path(__file__).resolve().parent
 FRONT = ROOT / "frontend"
 BACK = ROOT / "backend"
-URL = "http://127.0.0.1:8003"
+PORT = 8971
+URL = f"http://127.0.0.1:{PORT}"
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 legacy = Path.home() / "Downloads" / "ecg-platform-run"
 reuse = "--reuse-local" in sys.argv and legacy.is_dir()
 test = "--check" in sys.argv
@@ -31,16 +34,35 @@ def available(port):
 def browser():
     for _ in range(40):
         try:
-            with urllib.request.urlopen(URL + "/api/v1/health", timeout=1) as response:
-                if "discovery" in json.load(response):
+            with client.open(URL + "/api/v1/health", timeout=1) as response:
+                health = json.load(response)
+            with client.open(URL + "/", timeout=2) as response:
+                html = response.read()
+            if (health.get("mode") == "device" and health.get("database") == "connected"
+                    and b"PulseBridge" in html):
+                print("DASHBOARD READY  "+URL+"/", flush=True)
+                if os.getenv("PB_NO_BROWSER") != "1":
+                    for folder in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+                        for path in ("Microsoft/Edge/Application/msedge.exe","Google/Chrome/Application/chrome.exe"):
+                            exe = Path(os.environ.get(folder, "")) / path
+                            if exe.is_file():
+                                subprocess.Popen([str(exe), URL+"/"])
+                                return
                     webbrowser.open(URL)
-                    return
+                return
         except (OSError, ValueError):
-            time.sleep(.25)
+            pass
+        time.sleep(.25)
+    print("Receiver not ready. Review the startup messages above.", flush=True)
 
 
-def build():
-    target = FRONT / "dist"
+def build(output=None):
+    target = Path(output) if output else FRONT / "dist"
+    if output is None:
+        try:
+            target.mkdir(exist_ok=True)
+        except OSError:
+            target = Path(tempfile.mkdtemp(prefix="pulsebridge-build-"))
     inputs = [p for folder in ("src", "public") for p in (FRONT / folder).rglob("*") if p.is_file()]
     inputs.extend([FRONT / "index.html", FRONT / "package.json", ROOT / "launch.py"])
     if (target / "index.html").exists() and all(
@@ -59,20 +81,21 @@ def build():
 const n=process.env.PB_MODULES;
 const alias=Object.fromEntries(['react','react-dom','lucide-react','recharts'].map(k=>[k,n+'/'+k]));
 import(require('url').pathToFileURL(n+'/vite/dist/node/index.js'))
-.then(({build})=>build({resolve:{alias},envDir:false}))
+.then(({build})=>build({resolve:{alias},envDir:false,build:{outDir:process.env.PB_OUTPUT,emptyOutDir:false}}))
 .catch(e=>{console.error(e.message);process.exitCode=1});
 """
     subprocess.run(["node", "-e", script], cwd=FRONT, check=True,
-                   env={**os.environ, "PB_MODULES": modules.as_posix(), "VITE_API_URL": URL})
+                   env={**os.environ, "PB_MODULES": modules.as_posix(), "VITE_API_URL": URL,
+                        "PB_OUTPUT": target.as_posix()})
     return target
 
 
 def main():
-    if not test and available(8003):
-        with urllib.request.urlopen(URL + "/api/v1/health", timeout=3) as response:
-            if "discovery" not in json.load(response):
+    if not test and available(PORT):
+        with client.open(URL + "/api/v1/health", timeout=3) as response:
+            if json.load(response).get("mode") != "device":
                 raise RuntimeError("Stop the previous backend before opening PulseBridge.")
-        webbrowser.open(URL)
+        browser()
         return
     if not test and available(8080):
         raise RuntimeError("Port 8080 is busy. Stop the older receiver first.")
@@ -81,11 +104,20 @@ def main():
     from fastapi.staticfiles import StaticFiles
     if reuse and not test:
         load_dotenv(legacy / "backend/.env")
-    os.environ.update(TCP_INGEST_ENABLED="true", TCP_PORT="8080",
-                      DEVICE_ID="ecg-device-01", DATABASE_PATH=str(BACK / "ecg-dev.sqlite3"))
+    load_dotenv(BACK / ".env")
+    if not os.getenv("AI_ENABLED") and shutil.which("ollama"):
+        os.environ.update(AI_ENABLED="true", AI_BASE_URL="http://127.0.0.1:11434",
+                          AI_API_STYLE="chat_completions", AI_MODEL="gemma4:e2b", AI_API_KEY="")
+    storage = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "PulseBridge"
+    if not test:
+        storage.mkdir(parents=True,exist_ok=True)
+    database = storage / "recordings.sqlite3"
+    os.environ.update(PULSEBRIDGE_DEMO="0", TCP_INGEST_ENABLED="true", TCP_PORT="8080",
+                      DEVICE_ID="ecg-device-01", DATABASE_PATH=str(database))
     if test:
         os.environ.update(TCP_INGEST_ENABLED="false", AI_ENABLED="false")
-    target = build()
+    scratch = tempfile.TemporaryDirectory(prefix="PulseBridge-")
+    target = build(Path(scratch.name) / "web")
     sys.path.insert(0, str(BACK))
     from app.main import app
     app.mount("/", StaticFiles(directory=target, html=True), name="dashboard")
@@ -101,13 +133,14 @@ def main():
         ollama = subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, env={**os.environ, "OLLAMA_HOST":"127.0.0.1:11434"})
     print("Dashboard:", URL, "\nUse a trusted private network. Press Ctrl+C here to stop.")
-    print("Recordings:", BACK / "ecg-dev.sqlite3")
+    print("Recordings:",database, flush=True)
     threading.Thread(target=browser, daemon=True).start()
     try:
-        uvicorn.run(app, host="127.0.0.1", port=8003, access_log=False)
+        uvicorn.run(app, host="127.0.0.1", port=PORT, access_log=False)
     finally:
         if ollama and ollama.poll() is None:
             ollama.terminate()
+        scratch.cleanup()
 
 
 if __name__ == "__main__":
