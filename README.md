@@ -2,7 +2,25 @@
 
 PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
 
-## Dashboard screenshot
+## Quick start on a Windows laptop
+
+**Use a bench ECG simulator. Keep the electrode cable disconnected from people.** This project has no verified electrical isolation or clinical validation.
+
+1. Select **Code → Download ZIP**, extract everything and install [Python 3.11+](https://www.python.org/downloads/windows/) and [Node.js LTS](https://nodejs.org/). Enable Python on PATH. Internet access is needed for first-time dependency installation.
+2. Double-click **Open-PulseBridge.bat**. Leave the window open. The launcher checks the server and opens [the device dashboard](http://127.0.0.1:8971/) in your desktop browser. A dash is expected before a fresh reading arrives.
+3. **New board or old firmware?** Use the [one-time ESP32 installation](#connect-a-classic-esp32-dev-module) below. In Chrome or Edge, choose **Pair ESP32**, enter the network details and choose the ESP32 USB port. Never select the Uno display port.
+4. On future visits, run **Open-PulseBridge.bat** and power the paired ESP32 on the same private Wi-Fi. The board looks for the receiver automatically. A new computer requires USB pairing. Powering the board alone cannot start a closed Windows application.
+
+**No board?** After installing the dependencies, run **Show-Demo.bat** for a separate example recording. Its fixed 75 BPM is synthetic. Use **Ctrl+C** in the launcher window to stop either mode.
+
+### What the monitor shows
+
+- The ESP32 calculates the rate once. The receiver publishes measurements at the same 100-sample boundaries used by the UART display. At 500 Hz this targets five updates per second. Bluetooth is not needed. Network delays and TFT refresh timing may differ.
+- The live view accepts only fresh receiver events, ignores saved values on page load and clears readings when the session ends or data expires. Select a measurement for an explanation. Freeze pauses the trace while the live tiles keep updating.
+- The laptop clock supplies the local date, time zone and greeting. English, Hindi and Marathi offline guides remain available without a model.
+- If only **Arduino Uno** appears in Device Manager, the ESP32 is not yet available for pairing. Check the data cable and port. Resolve any USB errors before flashing. Inspect the bench setup with no body contact.
+
+## Earlier dashboard screenshot
 
 ![PulseBridge dashboard overview](docs/images/dashboard-overview.jpg)
 
@@ -53,9 +71,9 @@ Open **ECG sessions → Open replay lab** or open [frontend/public/replay.html](
 
 ## Start on Windows
 
-Use the complete repository. Install Python 3.11+ and Node.js LTS. Double-click **Open-PulseBridge.bat**. On first use, the launcher installs dependencies and builds the local dashboard. Keep the window open. Later launches reuse the build. Open http://127.0.0.1:8003/ in Chrome or Edge if the browser does not appear.
+Use the complete repository. Install Python 3.11+ and Node.js LTS. Double-click **Open-PulseBridge.bat**. On first use, the launcher installs dependencies and builds the local dashboard. Keep the window open. The generated web files are temporary and are rebuilt on startup. Open http://127.0.0.1:8971/ in Chrome or Edge if the browser does not appear.
 
-To stop, wait for the session to finish, then press Ctrl+C in the launcher. Recordings stay in backend/ecg-dev.sqlite3. Back up that file after shutdown before replacing the project. The older Stop script applies only to the previous two-service launcher.
+To stop, wait for the session to finish, then press Ctrl+C in the launcher. Device-mode recordings stay in %LOCALAPPDATA%\PulseBridge\recordings.sqlite3. Old backend/ecg-dev.sqlite3 files are left in place. Back up that file after shutdown before replacing the project. The older Stop script applies only to the previous two-service launcher.
 
 ## Connect a classic ESP32 Dev Module
 
@@ -64,7 +82,7 @@ To stop, wait for the session to finish, then press Ctrl+C in the launcher. Reco
 3. On the same laptop, choose **ESP32 setup** in the dashboard. Enter a trusted 2.4 GHz network name and password, then select the correct serial port. The browser waits for PulseBridge firmware before sending the profile directly over USB. The board stores the profile in flash. USB setup is separate from recording.
 4. The laptop must be reachable from the board on the same private network. The dashboard shows the TCP connection separately from recording. A successful save alone does not confirm association. To change networks or pair another computer, repeat step 3. Use **Forget network on board** before transferring it.
 
-Each installation creates a private backend/.pulsebridge-key. Keep it out of Git. If it is lost, pair over USB again. The board tries the previous address and a local broadcast on UDP 38081. It checks a keyed reply from the receiver before opening TCP 8080. DHCP address changes normally need no intervention. Guest isolation, firewall rules, a VPN or blocked broadcasts can prevent discovery. Try pairing again on the same network. Do not forward ports to the internet. The TCP sample stream itself remains unencrypted and does not authenticate senders. Use only a trusted private network.
+Each installation creates a private %LOCALAPPDATA%\PulseBridge\.pulsebridge-key. Keep it out of Git. If it is lost, pair over USB again. The board tries the previous address and a local broadcast on UDP 38081. It checks a keyed reply from the receiver before opening TCP 8080. DHCP address changes normally need no intervention. Guest isolation, firewall rules, a VPN or blocked broadcasts can prevent discovery. Try pairing again on the same network. Do not forward ports to the internet. The TCP sample stream itself remains unencrypted and does not authenticate senders. Use only a trusted private network.
 
 The sketch no longer reads hardware/secrets.h. Existing firmware must be replaced once. The new launcher serves the setup page and API together. The split development servers below are for developers and do not provide the same USB pairing origin.
 
@@ -100,9 +118,11 @@ Open `http://localhost:5173/`.
 
 ## Optional AI provider
 
-AI is disabled by default. Copy `backend/.env.example` to `backend/.env` and configure a compatible provider. A local Ollama server can use the OpenAI-compatible chat-completions format. A hosted provider may incur charges; keep its API key in the backend `.env`, never in frontend files or source control.
+Offline explanations work immediately. For optional local chat and report generation, install [Ollama](https://ollama.com/) on the laptop and run `ollama pull gemma4:e2b` once if you want that model. The download uses disk space and network data. The Windows launcher detects Ollama and attempts to start a loopback-only server. The model list check confirms availability, not successful inference.
 
-The dashboard sends the current question and selected context to the configured provider. AI reports and legacy chat API requests without an explicit sharing setting include device context. Restart both frontend and backend after updating. Avoid adding patient names or identifying information. AI output is educational and may be wrong.
+To use an existing model, copy backend/.env.example to backend/.env, set AI_ENABLED=true and AI_MODEL to its exact installed name. Keep any provider keys on the backend. A hosted provider may charge for requests.
+
+The dashboard sends the current question, laptop time and selected context to the configured provider. Conversation history and device context default to off. Generating a report includes a snapshot from the latest recording. Restart both frontend and backend after updating. Avoid adding patient names or identifying information. AI output is educational and may be wrong.
 
 ## Privacy and repository hygiene
 
