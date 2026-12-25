@@ -33,6 +33,15 @@ See [hardware/wiring.md](hardware/wiring.md) for the AD8232-to-ESP32 pin map, ES
 - BPM reference guidance uses a broad adult resting reference and includes context cautions; it is not a diagnosis.
 - Windows launch and stop scripts for a local development setup.
 
+## Interactive dashboard
+
+- Press Ctrl+K or Command+K to jump to a tool. The bell shows stream, packet, database and AI status. Settings lets you shorten the graph.
+- On Overview or Live monitoring, choose a 1, 3, 5 or 10 second window. The actual duration depends on available packets. Freeze holds only the plot while live tiles and backend recording continue. Raw adds a second trace if supplied. Missing sample indices break the trace.
+- Window CSV exports the displayed ADC channels and sample timing for the replay lab. It omits other firmware measurements. Keep it private and retain the simulated filename prefix when applicable.
+- With no hardware, use Launch synthetic demo. The connection guide in the assistant also works without an AI provider.
+- For provider chat, select simple, engineering or presentation mode. Ctrl+Enter sends a question. Device sharing and follow-up history start off. They are independent. Previously shared readings may appear in earlier answers. Turn both off for a question alone. Share latest device data uses the backend's most recent records, even when the display is frozen.
+- The assistant retains up to 12 exchanges in the current view. Follow-ups send at most three prior questions with up to 1,500 characters of each answer. Clear chat or navigate away to discard the local conversation. This cannot delete data already delivered to a provider.
+
 ## Replay lab
 
 Open **ECG sessions → Open replay lab** or open [frontend/public/replay.html](frontend/public/replay.html) directly in a browser after downloading the project. The standalone lab needs no server or hardware.
@@ -102,7 +111,7 @@ Open `http://localhost:5173/`.
 
 AI is disabled by default. Copy `backend/.env.example` to `backend/.env` and configure a compatible provider. A local Ollama server can use the OpenAI-compatible chat-completions format. A hosted provider may incur charges; keep its API key in the backend `.env`, never in frontend files or source control.
 
-When a user sends a chat message or requests an AI report, the backend sends the requested message and the relevant recent device measurements/sample summary to the configured provider. Avoid adding patient names or identifying information. AI output is educational and may be wrong.
+The dashboard sends the current question and selected context to the configured provider. AI reports and legacy chat API requests without an explicit sharing setting include device context. Restart both frontend and backend after updating. Avoid adding patient names or identifying information. AI output is educational and may be wrong.
 
 ## Privacy and repository hygiene
 
