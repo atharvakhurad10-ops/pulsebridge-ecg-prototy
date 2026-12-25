@@ -35,6 +35,6 @@ The display used by the Uno sketch is a 2.4-inch MCUFRIEND_kbv TFT shield. It pl
 - Power the AD8232 from the ESP32 3.3V pin as shown above. Do not connect the Uno 5V rail to the ESP32 3V3 pin.
 - Keep the ESP32-to-Uno link one-way unless a suitable logic-level shifter is added for any 5V Uno output.
 - USB connects the boards to the computer for power/programming. The ESP32-to-dashboard network stream is separate and uses the configured Wi-Fi network.
-- The firmware Wi-Fi credentials and computer IP belong in the ignored local `hardware/secrets.h`; use `hardware/secrets.example.h` as the template and keep real values out of GitHub.
+- Use **Install-ESP32.bat** once with a classic ESP32 Dev Module, then **Open-PulseBridge.bat → ESP32 setup**. The browser sends credentials to the ESP32 over USB. The board discovers the paired laptop over Wi-Fi. The old secrets.h file is no longer used.
 
 These connections describe this prototype and are not a clinical-device wiring specification.
