@@ -54,8 +54,9 @@ async def start_discovery(folder):
 
 
 def pairing_info(request: Request):
-    if (request.headers.get("host") != "127.0.0.1:8003"
-            or request.headers.get("origin") != "http://127.0.0.1:8003"
+    host = request.headers.get("host")
+    if (host not in ("127.0.0.1:8971", "127.0.0.1:8003")
+            or request.headers.get("origin") != "http://"+host
             or request.headers.get("x-pulsebridge") != "usb"
             or request.client.host != "127.0.0.1"):
         raise HTTPException(403, "Use the local PulseBridge launcher")
