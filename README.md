@@ -31,7 +31,7 @@ See [hardware/wiring.md](hardware/wiring.md) for the AD8232-to-ESP32 pin map, ES
 - Session history with CSV samples and SVG ECG diagrams.
 - Patient-friendly AI chat and report explanations when a provider is configured.
 - BPM reference guidance uses a broad adult resting reference and includes context cautions; it is not a diagnosis.
-- Windows launch and stop scripts for a local development setup.
+- Single-window Windows launcher and browser-based USB setup.
 
 ## Interactive dashboard
 
@@ -53,29 +53,20 @@ Open **ECG sessions → Open replay lab** or open [frontend/public/replay.html](
 
 ## Start on Windows
 
-Install Python 3, Node.js LTS, and Git first. Connect the ESP32 to the same 2.4 GHz Wi-Fi network as the computer. From PowerShell, run:
+Use the complete repository. Install Python 3.11+ and Node.js LTS. Double-click **Open-PulseBridge.bat**. On first use, the launcher installs dependencies and builds the local dashboard. Keep the window open. Later launches reuse the build. Open http://127.0.0.1:8003/ in Chrome or Edge if the browser does not appear.
 
-```powershell
-& "$env:USERPROFILE\Downloads\ecg-platform-run\Start-PulseBridge.bat"
-```
+To stop, wait for the session to finish, then press Ctrl+C in the launcher. Recordings stay in backend/ecg-dev.sqlite3. Back up that file after shutdown before replacing the project. The older Stop script applies only to the previous two-service launcher.
 
-If the project is in another folder, open that folder in PowerShell and run `Start-PulseBridge.bat`.
+## Connect a classic ESP32 Dev Module
 
-The first launch creates a Python virtual environment and installs missing dependencies. It starts FastAPI on `127.0.0.1:8003`, starts Vite on `127.0.0.1:5173`, then opens the dashboard. The backend stores recordings in `backend/ecg-dev.sqlite3`. `Stop-PulseBridge.bat` makes a timestamped SQLite backup before stopping launcher-managed services. Remove an electrode and wait for the session to show **Completed** before stopping.
+1. Disconnect electrodes and use a USB data cable. Install Arduino CLI with the Espressif esp32 core, or Arduino IDE 2 with that core already installed. You do not need to open the IDE. Close other serial monitors.
+2. Run **Install-ESP32.bat** once. Check the COM port and board type before confirming the firmware replacement. The installer targets esp32:esp32:esp32 only. If compilation fails, nothing is flashed. The Uno display sketch is unchanged.
+3. On the same laptop, choose **ESP32 setup** in the dashboard. Enter a trusted 2.4 GHz network name and password, then select the correct serial port. The browser waits for PulseBridge firmware before sending the profile directly over USB. The board stores the profile in flash. USB setup is separate from recording.
+4. The laptop must be reachable from the board on the same private network. The dashboard shows the TCP connection separately from recording. A successful save alone does not confirm association. To change networks or pair another computer, repeat step 3. Use **Forget network on board** before transferring it.
 
-The app remains local to this computer. Do not expose it or TCP port 8080 to the public internet.
+Each installation creates a private backend/.pulsebridge-key. Keep it out of Git. If it is lost, pair over USB again. The board tries the previous address and a local broadcast on UDP 38081. It checks a keyed reply from the receiver before opening TCP 8080. DHCP address changes normally need no intervention. Guest isolation, firewall rules, a VPN or blocked broadcasts can prevent discovery. Try pairing again on the same network. Do not forward ports to the internet. The TCP sample stream itself remains unencrypted and does not authenticate senders. Use only a trusted private network.
 
-## Hardware setup
-
-The firmware source is in [`hardware/ESP32_ECG_WebStream_Fixed.ino`](hardware/ESP32_ECG_WebStream_Fixed.ino). Upload the appropriate firmware to each board once; sketches run automatically when the boards power up. Re-upload only after changing firmware.
-
-See the complete board-to-board and sensor pin map in [`hardware/wiring.md`](hardware/wiring.md). It covers the AD8232-to-ESP32 connections, ESP32-to-Uno UART, and the 2.4-inch MCUFRIEND_kbv TFT shield.
-
-The ESP32 receives ECG data from the AD8232, sends display packets to the Arduino over UART, and can stream samples to the PC over Wi-Fi. USB powers/programs the boards; the dashboard feed uses Wi-Fi.
-
-The ESP32 Wi-Fi name, password, backend IP, and TCP port are stored in `hardware/secrets.h`, which is intentionally ignored by Git. On a fresh clone, copy `hardware/secrets.example.h` to `hardware/secrets.h` and set your local values. Set the server IP to the computer's reachable address on the shared Wi-Fi, then upload the sketch again. The launcher checks whether that address matches an active IPv4 address and warns if it does not.
-
-The current TCP packet format is documented in [`docs/compatibility-audit.md`](docs/compatibility-audit.md). The stream has no authentication or encryption. Restrict port 8080 to a trusted local network and firewall; never expose it publicly.
+The sketch no longer reads hardware/secrets.h. Existing firmware must be replaced once. The new launcher serves the setup page and API together. The split development servers below are for developers and do not provide the same USB pairing origin.
 
 ## Manual development setup
 
