@@ -12,7 +12,7 @@ import sqlite3
 import math
 from dotenv import load_dotenv
 from uuid import uuid4
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -143,11 +143,12 @@ class Hub:
 hub = Hub()
 
 
-def connect_db() -> sqlite3.Connection:
+@contextmanager
+def connect_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=5)
-    con.row_factory = sqlite3.Row
-    return con
+    with closing(sqlite3.connect(DB_PATH, timeout=5)) as con, con:
+        con.row_factory = sqlite3.Row
+        yield con
 
 
 # More than one TCP socket can briefly survive a Wi-Fi reconnect. Session
