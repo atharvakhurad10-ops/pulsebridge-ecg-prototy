@@ -114,7 +114,7 @@ export function SignalStudio({info,compact}:{info:Props;compact:boolean}){
     return {filtered:path('filtered'),raw:raw?path('raw'):'',x,y,min,max};
   },[rows,raw,first,span]);
   const selected=cursor===null?undefined:rows.find(r=>r.index===cursor);
-  const status=held?'Frozen':!p?'Standby':info.fresh?'Receiving':'Last capture';
+  const status=held?'Frozen snapshot':!p?'Standby':info.fresh?'Receiving':'Last capture';
   const save=()=>{
     const csv=['sample_index,time_seconds,filtered_adc,raw_adc,qrs,firmware_bpm,rr_ms,signal_quality_percent,lead_status',
       ...rows.map(r=>[r.index,((r.index-first)/Number(rate)).toFixed(6),r.filtered,r.raw,'','','','',p?.lead_status==='connected'?'connected':'unknown'].join(','))];
