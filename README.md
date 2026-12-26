@@ -2,6 +2,14 @@
 
 PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
 
+## Compare two recordings
+
+Open **Session review** and select a finished recording A. Optionally choose B, switch between BPM, RR interval and signal quality, and move the inspection slider. Each series spans its own packet order. Points represent averages of up to the indicated number of packets. This is not synchronized time. Missing readings stay blank. Coverage measures sample numbering between the first and last recorded positions. Overlaps or missing indices make it unavailable.
+
+In the simulation, compare the newest recording with the older example. The older example deliberately skips 100 samples and contains one constant packet. Both are synthetic. These checks cannot establish heart health.
+
+**Explain A** shares source, recording status and technical counts with the configured AI provider on request. It excludes IDs, dates, waveform data and vital values. The local guide works without a provider. Exported JSON includes timestamps and measured trends. Keep it private.
+
 ## Quick start on a Windows laptop
 
 **Use a bench ECG simulator. Keep the electrode cable disconnected from people.** This project has no verified electrical isolation or clinical validation.
