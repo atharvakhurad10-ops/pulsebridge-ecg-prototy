@@ -94,25 +94,64 @@ def reject_uno(port):
                         continue
 
 
+def probe(command, port):
+    """Retry only the identification step. Never repeat an interrupted write."""
+    for attempt in range(1, 7):
+        if port not in ports():
+            raise SystemExit(f"{port} disconnected. Reconnect the board and select its current port.")
+        reject_uno(port)
+        print(f"Checking {port} ({attempt}/6)...", flush=True)
+        result = subprocess.run(command + ["--connect-attempts", "3", "flash-id"],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace")
+        output = result.stdout or ""
+        if result.returncode == 0:
+            print(output)
+            print(f"{port} opened and the ESP32 answered. No firmware was written.")
+            return
+        lower = output.lower()
+        if any(x in lower for x in ("access is denied", "permissionerror", "access denied", "port is busy")):
+            if attempt == 1:
+                print("Windows denied the port. Close any browser tab using USB serial and other serial tools.")
+            if attempt < 6:
+                time.sleep(3)
+                continue
+            print(output)
+            raise SystemExit(f"Windows still denies {port}. Unplug and reconnect the board, then retry. "
+                             "If it persists, open Resource Monitor > CPU > Associated Handles. "
+                             "Search for the serial device name (for example VCP0) and close the owning application normally.")
+        if attempt == 1 and ("failed to connect" in lower or "no serial data" in lower):
+            print(output)
+            print("The port opened but the chip did not respond. If your board has BOOT and EN, "
+                  "hold BOOT and tap EN. Release BOOT when the chip responds.")
+            if input("Type RETRY to check the chip again: ").strip().upper() == "RETRY":
+                continue
+        raise SystemExit(output)
+
+
 def main():
-    print("Classic ESP32 Dev Module only. Disconnect body leads and the Uno USB. Close serial monitors.")
+    print("Classic ESP32 Dev Module only. Disconnect body leads and the Uno USB.")
     uploader = tool()
     subprocess.run(uploader + ["version"], check=True)
+    available = ports()
+    if not available:
+        raise SystemExit("No COM port found. Connect the ESP32 using a data cable and retry.")
+    print("Detected ports", ", ".join(available))
+    port = input("ESP32 port (never the Uno), or Enter to cancel: ").strip().upper()
+    if not re.fullmatch(r"COM[1-9]\d*", port) or port not in available:
+        raise SystemExit("Cancelled.")
+    command = uploader + ["--chip", "esp32", "--port", port, "--baud", "115200"]
+    probe(command, port)
+    if sys.argv[1:] == ["--check"]:
+        return
     with tempfile.TemporaryDirectory() as tmp:
         files = unpack(archive(), Path(tmp))
         print("Verified GitHub firmware and matching local source.")
-        available = ports()
-        if not available:
-            raise SystemExit("No COM port found. Connect the ESP32 using a data cable and retry.")
-        print("Detected ports", ", ".join(available))
-        port = input("ESP32 port (never the Uno), or Enter to cancel: ").strip().upper()
-        if not re.fullmatch(r"COM[1-9]\d*", port) or port not in available:
-            raise SystemExit("Cancelled.")
-        reject_uno(port)
-        command = uploader + ["--chip", "esp32", "--port", port, "--baud", "115200"]
-        subprocess.run(command + ["flash-id"], check=True)
         if input("Replace the firmware on " + port + "? Type FLASH to continue: ") != "FLASH":
             raise SystemExit("Cancelled.")
+        if port not in ports():
+            raise SystemExit("Board disconnected. Run the installer again.")
+        reject_uno(port)
         subprocess.run(command + ["write-flash", *files], check=True)
     print("Upload complete. Run Open-PulseBridge.bat and choose ESP32 setup.")
 
