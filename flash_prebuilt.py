@@ -11,27 +11,27 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 ARCHIVE = "PulseBridge-ESP32"
-DOWNLOAD = "https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51945000242/artifacts/17910737064"
-DIGEST = "323798b1eee08787d11b2893b7b179309c5b6c544768a6e334e10aad323637c4"
+DOWNLOAD = "https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51974403417/artifacts/17922441072"
+DIGEST = "9d60f3c09c893bd7ecfcb04bf7e1459756fa60bccfd4df782425045e25c16435"
 SOURCE = "ESP32_ECG_WebStream_Fixed.ino"
 FILES = (("0x1000", "PulseBridge.ino.bootloader.bin"), ("0x8000", "PulseBridge.ino.partitions.bin"),
          ("0xe000", "boot_app0.bin"), ("0x10000", "PulseBridge.ino.bin"))
 
 
-def archive():
+def archive(name=ARCHIVE, digest=DIGEST, url=DOWNLOAD):
     if len(sys.argv) > 1:
         return Path(sys.argv[1])
     for attempt in range(181):
         for folder in (ROOT, Path.home() / "Downloads"):
-            for path in folder.glob(ARCHIVE + "*.zip"):
-                if path.stat().st_size < 4_000_000 and hashlib.sha256(path.read_bytes()).hexdigest() == DIGEST:
+            for path in folder.glob(name + "*.zip"):
+                if path.stat().st_size < 4_000_000 and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
                     return path
         if attempt == 0:
             print("Sign in to GitHub if prompted. Save the ZIP in Downloads without extracting it.")
-            print(DOWNLOAD, flush=True)
-            webbrowser.open(DOWNLOAD)
+            print(url, flush=True)
+            webbrowser.open(url)
         time.sleep(1)
-    raise SystemExit("Matching ZIP not found. Drag the original ZIP onto Flash-ESP32.bat to retry.")
+    raise SystemExit("Matching ZIP not found. Drag the original ZIP onto the matching Flash batch file to retry.")
 
 
 def unpack(path, directory):
