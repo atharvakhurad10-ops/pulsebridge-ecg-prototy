@@ -15,21 +15,39 @@ output{display:block;background:#e5f6f3;padding:14px;border-radius:12px;margin:1
 <body><main>
 <a href="/">← PulseBridge dashboard</a>
 <h1>Connect your ESP32</h1>
-<p>Use Chrome or Edge on the laptop running PulseBridge. Disconnect electrodes before USB setup. Connect the ESP32 with a USB data cable and close any serial monitor.</p>
+<p>Use Chrome or Edge on the laptop running PulseBridge. For bench use only. Disconnect all body leads. Connect the ESP32 with a USB data cable and close any serial monitor.</p>
 <details><summary>First installation or older firmware?</summary>
 <p>Run <b>Install-ESP32.bat</b> once for a classic ESP32 Dev Module. This replaces the sketch. Return here after it finishes. Later network changes only need this page.</p></details>
 <output id="status" aria-live="polite">Checking receiver…</output>
+<details open><summary>Home Wi-Fi or phone hotspot</summary>
+<p>First connect the laptop to your trusted network. Choose a 2.4 GHz WPA2 Personal network that allows devices to talk to each other. On a hotspot enable compatibility mode if available. Keep the laptop dashboard running.</p>
+<p>Pair once on each network with this laptop. The newest network is tried first. The previous one is kept as backup. Switching laptops replaces the pairing. Use Forget before sharing the board.</p>
+</details>
 <form autocomplete="off">
-<label>2.4 GHz Wi-Fi name<input id="ssid" required maxlength="32" placeholder="Network name" autocapitalize="none" spellcheck="false"></label>
+<label>Wi-Fi or hotspot name<input id="ssid" required maxlength="32" placeholder="Network name" autocapitalize="none" spellcheck="false"></label>
 <label>Wi-Fi password<input id="pass" type="password" required minlength="8" maxlength="63" autocomplete="off"></label>
 <small>Use a trusted private network shared with the laptop. The password goes over USB to the board and is saved in its flash. Do not enter it in GitHub.</small>
+<label>Laptop address hint<select id="address" style="display:block;padding:10px;width:100%"><option value="">Automatic</option></select></label>
+<small>If several adapters are present, select the laptop address on the shared network. The ESP also searches locally when this address changes.</small>
 <button id="save" disabled>Choose USB port and pair</button>
-<button type="button" id="forget">Forget network on board</button>
+<button type="button" id="forget">Forget both networks and laptop</button>
 </form>
 <p id="result" role="status"></p>
 <script>
 const $=id=>document.getElementById(id);
 const enc=new TextEncoder();
+const pairing=async()=>{
+  const res=await fetch('/api/v1/pairing',{method:'POST',headers:{'X-PulseBridge':'usb'},cache:'no-store'});
+  const d=await res.json();if(!res.ok)throw Error(d.detail);
+  return d;
+};
+$('address').onfocus=async()=>{
+  try{
+    const {addresses}=await pairing(),el=$('address'),old=el.value;
+    el.replaceChildren(new Option('Automatic',''),...addresses.map(ip=>new Option(ip,ip)));
+    if(addresses.includes(old))el.value=old;
+  }catch(e){$('result').textContent=e.message}
+};
 const hex=s=>Array.from(enc.encode(s),v=>v.toString(16).padStart(2,'0')).join('');
 let busy=false;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -37,7 +55,7 @@ async function health(){
   try{
     const r=await fetch('/api/v1/health',{cache:'no-store'});
     const d=await r.json();
-    $('status').textContent=(d.discovery?'Discovery ready':'Discovery unavailable')+' · '+(d.hardware==='connected'?'TCP device connected':'Waiting for device')+(d.recording?' · Recording':'');
+    $('status').textContent=(d.discovery?'Discovery ready':'Discovery unavailable')+' · '+(d.hardware==='connected'?'TCP device connected':'Waiting for device')+(d.recording?' · Recording':'')+(d.display_sample!=null?' · Fresh display sample #'+d.display_sample:' · No fresh display sample');
     $('save').disabled=busy||!d.discovery||!navigator.serial;
   }catch{$('status').textContent='Start PulseBridge and open this page from the dashboard.';$('save').disabled=true}
 }
@@ -69,15 +87,34 @@ async function pair(clear){
     if(!buffer.includes('PB1:READY'))throw Error('No PulseBridge reply. Check the selected port and install the new firmware once.');
     let cmd='PB1:CLEAR';
     if(!clear){
-      const res=await fetch('/api/v1/pairing',{method:'POST',headers:{'X-PulseBridge':'usb'}});
-      const d=await res.json();if(!res.ok)throw Error(d.detail);
-      cmd='PB1:SET:'+hex($('ssid').value)+':'+hex($('pass').value)+':'+d.key+':'+d.addresses[0];
+      const d=await pairing();
+      if($('address').value&&!d.addresses.includes($('address').value))throw Error('Laptop address changed. Choose Automatic or refresh the page.');
+      cmd='PB1:SET:'+hex($('ssid').value)+':'+hex($('pass').value)+':'+d.key+':'+($('address').value||d.addresses[0]);
     }
     buffer='';
     await writer.write(enc.encode(cmd+'\n'));
     for(let i=0;i<30&&!/PB1:(SAVED|CLEARED|INVALID)/.test(buffer);i++)await sleep(150);
     if(!buffer.includes(clear?'PB1:CLEARED':'PB1:SAVED'))throw Error('The board did not confirm the change. Check Wi-Fi details and retry.');
-    $('result').textContent=clear?'Saved profile removed.':'Saved on board. Check the connection status above. If still waiting, verify the password, shared network and firewall.';
+    if(clear){$('result').textContent='Board confirmed removal.';return}
+    $('pass').value='';
+    $('result').textContent='Saved. Checking the Wi-Fi link…';
+    let state='';
+    for(let i=0;i<32;i++){
+      buffer='';
+      await writer.write(enc.encode('PB1:STATUS\n'));
+      await sleep(800);
+      const m=buffer.match(/PB1:LINK:(\w+):(PRIMARY|BACKUP):([12])/);
+      if(!m){if(!state&&i>=5)break;continue}
+      state=m[1];
+      const which=m[2]==='PRIMARY'?'New network':'Backup network';
+      const prefix=which+' · '+m[3]+' saved · ';
+      $('result').textContent=prefix+({JOINING:'Joining Wi-Fi…',SEARCH:'Wi-Fi joined. Finding this laptop…',STREAM:'Receiver connected. Check the sample status above.',EMPTY:'No profile.'}[state]||'Waiting…');
+      if(state==='STREAM'){
+        if(m[2]==='BACKUP')$('result').textContent+=' The new network was not verified.';
+        return
+      }
+    }
+    $('result').textContent+=state==='SEARCH'?' Check client isolation and private firewall rules for UDP 38081 and TCP 8080.':state==='JOINING'?' Verify the password and 2.4 GHz band. Retries continue.':' Connection unverified. Check receiver status or update firmware.';
   }catch(e){$('result').textContent=e.message}
   finally{
     $('pass').value='';
@@ -88,7 +125,7 @@ async function pair(clear){
   }
 }
 document.querySelector('form').onsubmit=e=>{e.preventDefault();pair(false)};
-$('forget').onclick=()=>{if(confirm('Remove this ESP32’s saved Wi-Fi and pairing profile?'))pair(true)};
+$('forget').onclick=()=>{if(confirm('Remove both networks and the paired laptop?'))pair(true)};
 if(!navigator.serial)$('result').textContent='Use Chrome or Edge with Web Serial enabled.';
 health();setInterval(health,2500);
 </script></main></body></html>
