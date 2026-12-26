@@ -1,0 +1,61 @@
+name: Uno TFT and display protocol
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - hardware/ECGenius_UNO_TFT_DASHBOARD.ino
+      - .github/workflows/pulsebridge-uno.yml
+permissions:
+  contents: read
+jobs:
+  uno:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Test the actual TFT parser against simulated UART frames
+        run: |
+          cat > check.cpp <<'CPP'
+          #include <cassert>
+          #include <cstring>
+          #include <cstdlib>
+          typedef unsigned char byte;
+          unsigned long millis(){return 123;}
+          CPP
+          sed -n '/^char bpmText/,/^unsigned long lastPacketMs/p; /^void clearFrame/,/^void readESP32Serial/{ /^void readESP32Serial/!p; }' hardware/ECGenius_UNO_TFT_DASHBOARD.ino >> check.cpp
+          cat >> check.cpp <<'CPP'
+          void feed(const char* s){char line[96]; strcpy(line,s); processLine(line);}
+          int main(){
+            feed("ECG,100,-0.05,83.2,89,0,721.4");
+            feed("RR=830.0"); feed("BPM=99");
+            assert(liveLink && !strcmp(bpmText,"83.2") && !strcmp(rrText,"721.4"));
+            assert(!strcmp(qualityText,"89%") && !strcmp(frameText,"#100"));
+            feed("ECG,200,0.00,0.0,0,0,0.0");
+            assert(!strcmp(bpmText,"--") && !strcmp(rrText,"--") && !strcmp(qualityText,"0%"));
+            feed("ECG,300,1.00,102.3,100,0,1000.1");
+            assert(!strcmp(rrText,"1000.1") && !strcmp(bpmText,"102.3"));
+            feed("STATE=LEAD_OFF");
+            assert(!liveLink && !strcmp(frameText,"--"));
+            feed("ECG,400,0.00,84.2,88,0");
+            assert(!liveLink && !strcmp(statusText,"UPDATE ESP32"));
+          }
+          CPP
+          g++ -std=c++17 check.cpp -o check && ./check
+      - name: Compile the classic Uno display
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+          arduino-cli lib install "Adafruit GFX Library" "MCUFRIEND_kbv"
+          mkdir PulseTFT package
+          cp hardware/ECGenius_UNO_TFT_DASHBOARD.ino PulseTFT/PulseTFT.ino
+          arduino-cli compile --fqbn arduino:avr:uno --build-path "$RUNNER_TEMP/uno" PulseTFT
+          cp "$RUNNER_TEMP/uno/PulseTFT.ino.hex" package/
+          cp hardware/ECGenius_UNO_TFT_DASHBOARD.ino package/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PulseBridge-Uno
+          path: package/
+          if-no-files-found: error
