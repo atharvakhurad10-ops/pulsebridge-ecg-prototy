@@ -694,16 +694,12 @@ void sendStatusToDisplay(const char* state) {
 // Sends one display packet only when called by the 5 Hz decimated path.
 void sendSampleToDisplay() {
 
-  Serial2.print("ECG,");
-  Serial2.print(sampleCounter);
-  Serial2.print(",");
-  Serial2.print(latestFiltered, 2);
-  Serial2.print(",");
-  Serial2.print(latestBPM, 1);
-  Serial2.print(",");
-  Serial2.print(latestQuality, 0);
-  Serial2.print(",");
-  Serial2.println(leadOff() ? 1 : 0);
+  // Same printf precision and sample number as the Wi-Fi stream.
+  char frame[84];
+  int n=snprintf(frame,sizeof(frame),"ECG,%lu,%.2f,%.1f,%.0f,%u,%.1f\n",
+      (unsigned long)sampleCounter,latestFiltered,latestBPM,latestQuality,
+      (unsigned)leadOffLatched,latestRR);
+  if (n>0 && n<(int)sizeof(frame)) Serial2.write((const uint8_t*)frame,n);
 }
 
 // ================= OPTIONAL PYTHON WIFI =================
@@ -873,7 +869,7 @@ void sendPythonPacket(
   TcpSample sample = {
     sampleCounter, micros(), raw, filtered, qrs,
     latestBPM, latestRR, latestQuality,
-    (uint8_t)(leadOff() ? 1 : 0)
+    (uint8_t)leadOffLatched
   };
   // Never wait for Wi-Fi/TCP in the 500 Hz acquisition loop.
   if (xQueueSend(tcpSampleQueue, &sample, 0) != pdTRUE) {
@@ -1091,6 +1087,7 @@ void loop() {
       if (!leadOffLatched) {
         resetProcessing();
         leadOffLatched = true;
+        Serial2.println("STATE=LEAD_OFF");
         latestBPM = 0.0f;
         latestRR = 0.0f;
         latestQuality = 0.0f;
