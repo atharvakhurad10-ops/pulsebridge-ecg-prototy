@@ -680,6 +680,55 @@ def recording_session_packets(device_id: str, session_id: str, limit: int = 500,
     return {"items": [{"id": row["id"], **json.loads(row["payload"])} for row in rows], "count": len(rows), "offset": offset}
 
 
+@app.get("/api/v1/devices/{device_id}/sessions/{session_id}/review")
+def review_data(device_id: str, session_id: str):
+    from app.review import summarize
+    with connect_db() as con:
+        args = (device_id, session_id)
+        session = con.execute("SELECT status,started_at,ended_at FROM recording_sessions WHERE device_id=? AND session_id=?", args).fetchone()
+        if not session:
+            raise HTTPException(404, "Session not found")
+        if session["status"] == "recording":
+            raise HTTPException(409, "Recording still active")
+        where = " FROM packets WHERE device_id=? AND session_id=?"
+        count = con.execute("SELECT COUNT(*)" + where, args).fetchone()[0]
+        rows = con.execute("SELECT payload" + where + " ORDER BY id", args)
+        return {**dict(session), **summarize(rows, count)}
+
+
+@app.post("/api/v1/devices/{device_id}/sessions/{session_id}/explain")
+async def explain_review(device_id: str, session_id: str):
+    result = await asyncio.to_thread(review_data, device_id, session_id)
+    facts = {k: result[k] for k in ("status", "source", "packets", "samples", "flat", "off", "missing", "uncertain")}
+    notes = [f"{facts['source']} recording ({facts['status']})."]
+    if not facts["samples"]:
+        notes.append("There are no saved samples.")
+    elif facts["uncertain"]:
+        notes.append("The sample numbers are incomplete or overlap. Coverage cannot be verified.")
+    elif facts["missing"]:
+        notes.append(f"{facts['missing']} sample positions are missing. Compare the sequence numbers in replay before using this trace.")
+    else:
+        notes.append("Sample numbering is continuous within the recorded span.")
+    if facts["flat"]:
+        notes.append("Repeated values can indicate a frozen input. Inspect the waveform in replay.")
+    if facts["off"]:
+        notes.append("The device flagged disconnected leads during capture.")
+    notes.append("These checks describe data quality only.")
+    if provider_is_configured() and facts["samples"]:
+        try:
+            answer = await asyncio.wait_for(asyncio.to_thread(
+                get_provider().complete,
+                "Explain only recording integrity in three short plain sentences. State the source. "
+                "Flat counts constant packets, off counts lead-off packets, uncertain means coverage unknown. "
+                "Do not infer causes, health, diagnosis or treatment. No hardware or patient instructions.",
+                json.dumps(facts)), timeout=25)
+            if answer and answer.strip():
+                return {"engine": "AI explanation", "text": answer.strip()}
+        except (AIProviderError, asyncio.TimeoutError):
+            pass
+    return {"engine": "Local guide", "text": " ".join(notes)}
+
+
 @app.websocket("/ws/live/{device_id}")
 async def live(ws: WebSocket, device_id: str) -> None:
     origin = ws.headers.get("origin")
