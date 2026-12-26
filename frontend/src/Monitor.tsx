@@ -37,13 +37,15 @@ export function Guide({locale}:{locale:Locale}){
 }
 export function Bedside({live,rows,rx,online,locale,ask,now}:{live:Packet|null;rows:Packet[];rx:Receiver;online:boolean;locale:Locale;ask:(q:string)=>void;now:number}){
   const [expanded,set]=useState(-1);
+  const [sample,selectSample]=useState('');
+  const match=sample?rows.find(r=>String(r.sequence)===sample):undefined;
   const last=rows.at(-1);
   const demo=rx.mode==='demo'||!!last?.simulated;
   const p=demo?last:live||undefined;
   const state=demo?'SIMULATED DATA':!online?'RECONNECTING':live?'SIGNAL RECEIVED':rx.hardware==='connected'?'WAITING FOR SAMPLES':'WAITING FOR ESP32';
   const stats=[
     ['Heart rate',p?.bpm?.toFixed(1),'BPM',HeartPulse,'#60e8c3','bpm'],
-    ['RR interval',p?.rr_ms?.toFixed(0),'ms',Timer,'#9fc5ff','rr_ms'],
+    ['RR interval',p?.rr_ms?.toFixed(1),'ms',Timer,'#9fc5ff','rr_ms'],
     ['Signal quality',p?.sqi?.toFixed(0),'%',Radio,'#f7cc84','sqi']
   ] as const;
   const age=last?Math.max(0,Math.floor((now-Date.parse(last.timestamp))/1000)):0;
@@ -73,5 +75,11 @@ export function Bedside({live,rows,rx,online,locale,ask,now}:{live:Packet|null;r
     <div className="ward-links"><span>Browser {online?'online':'offline'}</span><span>ESP32 {demo?'disabled':rx.hardware||'unknown'}</span>
     <span>{demo?'Demo only':rx.recording?'Session open':'No active session'}</span><span>{rx.assistant||'Checking assistant'}</span>
     {!demo&&<a href="/setup.html">Pair ESP32 ↗</a>}</div>
+    {!demo&&<details style={{padding:'12px 18px',fontSize:14}}>
+      <summary style={{cursor:'pointer'}}>Compare a TFT sample</summary>
+      <p>Enter the number after # on the Uno. Search covers the last 120 received frames in this session. The board cannot confirm what its screen drew.</p>
+      <label>Sample # <input aria-label="TFT sample number" inputMode="numeric" placeholder="e.g. 12500" value={sample} onChange={e=>selectSample(e.target.value.replace(/[^0-9]/g,'').slice(0,10))} style={{width:120,padding:7,borderRadius:6,color:'#163d46',background:'#fff'}}/></label>
+      <p role="status">{match?'Recorded #'+match.sequence+' · '+(match.bpm?.toFixed(1)??'—')+' BPM · RR '+(match.rr_ms?.toFixed(1)??'—')+' ms · Quality '+(match.sqi?.toFixed(0)??'—')+'%':sample?'No matching sample in the current buffer.':''}</p>
+    </details>}
   </section>
 }
