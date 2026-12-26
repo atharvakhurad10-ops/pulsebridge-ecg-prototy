@@ -2,14 +2,6 @@
 
 PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
 
-## Compare two recordings
-
-Open **Session review** and select a finished recording A. Optionally choose B, switch between BPM, RR interval and signal quality, and move the inspection slider. Each series spans its own packet order. Points represent averages of up to the indicated number of packets. This is not synchronized time. Missing readings stay blank. Coverage measures sample numbering between the first and last recorded positions. Overlaps or missing indices make it unavailable.
-
-In the simulation, compare the newest recording with the older example. The older example deliberately skips 100 samples and contains one constant packet. Both are synthetic. These checks cannot establish heart health.
-
-**Explain A** shares source, recording status and technical counts with the configured AI provider on request. It excludes IDs, dates, waveform data and vital values. The local guide works without a provider. Exported JSON includes timestamps and measured trends. Keep it private.
-
 ## Quick start on a Windows laptop
 
 **Use a bench ECG simulator. Keep the electrode cable disconnected from people.** This project has no verified electrical isolation or clinical validation.
@@ -20,6 +12,24 @@ In the simulation, compare the newest recording with the older example. The olde
 4. On future visits, run **Open-PulseBridge.bat** and power the paired ESP32 on the same private Wi-Fi. The board looks for the receiver automatically. A new computer requires USB pairing. Powering the board alone cannot start a closed Windows application.
 
 **No board?** After installing the dependencies, run **Show-Demo.bat** for a separate example recording. Its fixed 75 BPM is synthetic. Use **Ctrl+C** in the launcher window to stop either mode.
+
+### Home router or phone hotspot
+
+1. Connect the laptop to a trusted **2.4 GHz WPA2 Personal** network first. A phone can supply the hotspot. Enable 2.4 GHz or compatibility mode and allow devices to communicate. The classic ESP32 cannot join a 5 GHz-only network. This setup does not support captive portals, enterprise credentials or open networks.
+2. From the extracted project folder run `.\Open-PulseBridge.bat` in PowerShell. For the new two-network support, install this firmware once using `.\Install-ESP32.bat` in a second window. Use the ESP32 data port, never the Uno port. If the board is already updated, skip installation.
+3. With the dashboard running, open [ESP32 setup](http://127.0.0.1:8971/setup.html) in desktop Edge or Chrome. Choose the network, enter its password, then select the ESP32 port. Leave the address on Automatic unless a VPN or another adapter takes priority. Check for **Receiver connected**. Saving alone does not verify connectivity.
+4. To add a second network, join it on the same laptop and repeat USB setup with its credentials. The newest SSID is primary, the previous distinct SSID is backup. Updating the same SSID replaces its password. If joining fails the board retries after about 20 seconds. If it joins but cannot find the receiver it tries the other profile after about 45 seconds. A working stream stays on its current network.
+5. For subsequent **bench simulator** runs, use the board's supported USB power input from a PC or compatible supply. Power the Uno/TFT as required by the wiring guide. Keep all body leads disconnected. USB power from a PC or charger does not establish patient isolation. Start the launcher on the paired laptop. A phone hotspot alone does not run the app.
+
+**Check synchronization.** The receiver link stays open during idle periods without creating fake readings. Use Live monitoring and the assistant's local strip to compare sample numbers. When you enable device sharing, the answer shows a frozen snapshot from question time. The ESP supplies BPM, RR and quality. A new answer can arrive after the TFT has changed. The display has no return channel to confirm which frame the Uno actually drew. Missing or stale frames are unavailable. History and reports describe saved measurements.
+
+## Compare two recordings
+
+Open **Session review** and select a finished recording A. Optionally choose B, switch between BPM, RR interval and signal quality, and move the inspection slider. Each series spans its own packet order. Points represent averages of up to the indicated number of packets. This is not synchronized time. Missing readings stay blank. Coverage measures sample numbering between the first and last recorded positions. Overlaps or missing indices make it unavailable.
+
+In the simulation, compare the newest recording with the older example. The older example deliberately skips 100 samples and contains one constant packet. Both are synthetic. These checks cannot establish heart health.
+
+**Explain A** shares source, recording status and technical counts with the configured AI provider on request. It excludes IDs, dates, waveform data and vital values. The local guide works without a provider. Exported JSON includes timestamps and measured trends. Keep it private.
 
 ### What the monitor shows
 
@@ -87,8 +97,8 @@ To stop, wait for the session to finish, then press Ctrl+C in the launcher. Devi
 
 1. Disconnect electrodes and use a USB data cable. Install Arduino CLI with the Espressif esp32 core, or Arduino IDE 2 with that core already installed. You do not need to open the IDE. Close other serial monitors.
 2. Run **Install-ESP32.bat** once. Check the COM port and board type before confirming the firmware replacement. The installer targets esp32:esp32:esp32 only. If compilation fails, nothing is flashed. The Uno display sketch is unchanged.
-3. On the same laptop, choose **ESP32 setup** in the dashboard. Enter a trusted 2.4 GHz network name and password, then select the correct serial port. The browser waits for PulseBridge firmware before sending the profile directly over USB. The board stores the profile in flash. USB setup is separate from recording.
-4. The laptop must be reachable from the board on the same private network. The dashboard shows the TCP connection separately from recording. A successful save alone does not confirm association. To change networks or pair another computer, repeat step 3. Use **Forget network on board** before transferring it.
+3. On the same laptop, open **ESP32 setup** in the dashboard. Enter a trusted 2.4 GHz network name and password, then select the correct serial port. The browser waits for PulseBridge firmware before sending the profile directly over USB. The board stores the profile in flash. USB setup is separate from recording.
+4. The laptop must be reachable from the board on the same private network. The dashboard shows the TCP connection separately from recording. A successful save alone does not confirm association. To change networks or pair another computer, repeat step 3. Use **Forget both networks and laptop** before transferring it.
 
 Each installation creates a private %LOCALAPPDATA%\PulseBridge\.pulsebridge-key. Keep it out of Git. If it is lost, pair over USB again. The board tries the previous address and a local broadcast on UDP 38081. It checks a keyed reply from the receiver before opening TCP 8080. DHCP address changes normally need no intervention. Guest isolation, firewall rules, a VPN or blocked broadcasts can prevent discovery. Try pairing again on the same network. Do not forward ports to the internet. The TCP sample stream itself remains unencrypted and does not authenticate senders. Use only a trusted private network.
 
