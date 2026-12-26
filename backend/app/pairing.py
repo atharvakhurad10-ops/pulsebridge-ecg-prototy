@@ -13,8 +13,20 @@ from fastapi.responses import JSONResponse
 
 
 def addresses():
-    return sorted({ip for ip in socket.gethostbyname_ex(socket.gethostname())[2]
-                   if ipaddress.ip_address(ip).is_private and not ip.startswith("127.")})
+    # Prefer the adapter Windows routes through. UDP connect sends no datagram.
+    candidates = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+            route.connect(("192.0.2.1", 9))
+            candidates.append(route.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        candidates.extend(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    networks = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+    return [ip for ip in dict.fromkeys(candidates) if any(ipaddress.ip_address(ip) in n for n in networks)]
 
 
 class ReceiverDiscovery(asyncio.DatagramProtocol):
