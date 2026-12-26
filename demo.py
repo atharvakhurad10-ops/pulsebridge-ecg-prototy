@@ -39,12 +39,30 @@ async def demo(app):
         end = datetime.now(timezone.utc)
         start = end - timedelta(seconds=6)
         with main.connect_db() as db:
+            earlier = end - timedelta(minutes=12)
+            db.execute("INSERT INTO recording_sessions VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("example-b", main.DEVICE_ID, earlier.isoformat(), (earlier+timedelta(seconds=12)).isoformat(),
+                 "completed", 59, 5900, 80, 750, 90))
+            for j in range(60):
+                if j == 22:
+                    continue  # Intentional 100-sample gap for the review exercise.
+                ts = earlier + timedelta(seconds=(j+1)/5)
+                signal = [round(2000+510*math.exp(-((((100*j+i)/500)%.75-.26)/.013)**2))
+                          + round(15*math.sin((100*j+i)/45)) for i in range(100)]
+                if j == 31:
+                    signal = [2000]*100
+                packet = main.Packet(session_id="example-b", sequence_start=j*100, sequence=j*100+99,
+                    sequence_gaps=100 if j==23 else 0, timestamp=ts, samples=signal, raw_samples=signal,
+                    sample_rate_hz=500, bpm=80, rr_ms=750, sqi=0 if j==31 else 65 if 20<=j<=35 else 90,
+                    lead_status="connected", simulated=True)
+                db.execute("INSERT INTO packets(device_id,session_id,sequence,timestamp,payload) VALUES(?,?,?,?,?)",
+                    (main.DEVICE_ID,"example-b",packet.sequence,ts.isoformat(),packet.model_dump_json()))
             db.execute("INSERT INTO recording_sessions VALUES(?,?,?,?,?,?,?,?,?,?)",
                 ("demo",main.DEVICE_ID,start.isoformat(),end.isoformat(),"completed",30,3000,75,800,92))
             for j in range(30):
                 ts = start + timedelta(seconds=(j+1)/5)
                 times = [(j*100+i)/500 for i in range(100)]
-                signal = [round(2000+520*math.exp(-((t%0.8-.26)/.013)**2)
+                signal = [round(2000+3*math.sin(21*t)+520*math.exp(-((t%0.8-.26)/.013)**2)
                     -120*math.exp(-((t%0.8-.29)/.016)**2)+130*math.exp(-((t%0.8-.48)/.07)**2)) for t in times]
                 packet = main.Packet(session_id="demo", sequence_start=j*100,sequence=j*100+99,
                     timestamp=ts,samples=signal,raw_samples=[round(y+42*math.sin(314*t)) for y,t in zip(signal,times)],
