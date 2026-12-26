@@ -2,6 +2,16 @@
 
 PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
 
+## Windows shortcut if the ESP32 compiler fails
+
+For a **classic ESP32 Dev Module** only. Use a bench simulator and disconnect all body leads. Unplug the Uno USB and close any serial monitors before starting.
+
+1. Extract the repository, then double-click **Flash-ESP32.bat**. Python 3.11+ and esptool 5 are required. The script uses the copy included with the installed Arduino ESP32 core if available. Otherwise run `python -m pip install "esptool>=5,<6"` once.
+2. The installer opens the [GitHub firmware ZIP](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51945000242/artifacts/17910737064) if needed. Sign in to GitHub and save it in Downloads without extracting it. If your downloads are elsewhere, drag the ZIP onto the batch file.
+3. Enter the ESP32 COM port. Check the chip identification and type **FLASH** only if you want to replace its firmware. If access is denied, close Arduino Serial Monitor and browser tabs using the port, reconnect the USB cable and check the port number again. After upload, run **Open-PulseBridge.bat** and choose ESP32 setup.
+
+The installer checks the archive SHA-256 and compares its firmware source with your local sketch. It writes four images at the classic ESP32 offsets without a full-chip erase. [Build 5](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51945000242) was built with Arduino ESP32 core 3.3.12. GitHub currently lists March 26, 2027 as the artifact expiry. Save a copy. If the source changes or that ZIP is unavailable, use the local build instructions below. The workflow also saves binaries for future firmware builds. The installer accepts only the pinned build.
+
 ## Quick start on a Windows laptop
 
 **Use a bench ECG simulator. Keep the electrode cable disconnected from people.** This project has no verified electrical isolation or clinical validation.
@@ -16,7 +26,7 @@ PulseBridge is an educational ECG monitoring prototype built around an ESP32, an
 ### Home router or phone hotspot
 
 1. Connect the laptop to a trusted **2.4 GHz WPA2 Personal** network first. A phone can supply the hotspot. Enable 2.4 GHz or compatibility mode and allow devices to communicate. The classic ESP32 cannot join a 5 GHz-only network. This setup does not support captive portals, enterprise credentials or open networks.
-2. From the extracted project folder run `.\Open-PulseBridge.bat` in PowerShell. For the new two-network support, install this firmware once using `.\Install-ESP32.bat` in a second window. Use the ESP32 data port, never the Uno port. If the board is already updated, skip installation.
+2. From the extracted project folder run `.\Open-PulseBridge.bat` in PowerShell. For the new two-network support, install this firmware once using `.\Flash-ESP32.bat` or the local compiler with `.\Install-ESP32.bat` in a second window. Use the ESP32 data port, never the Uno port. If the board is already updated, skip installation.
 3. With the dashboard running, open [ESP32 setup](http://127.0.0.1:8971/setup.html) in desktop Edge or Chrome. Choose the network, enter its password, then select the ESP32 port. Leave the address on Automatic unless a VPN or another adapter takes priority. Check for **Receiver connected**. Saving alone does not verify connectivity.
 4. To add a second network, join it on the same laptop and repeat USB setup with its credentials. The newest SSID is primary, the previous distinct SSID is backup. Updating the same SSID replaces its password. If joining fails the board retries after about 20 seconds. If it joins but cannot find the receiver it tries the other profile after about 45 seconds. A working stream stays on its current network.
 5. For subsequent **bench simulator** runs, use the board's supported USB power input from a PC or compatible supply. Power the Uno/TFT as required by the wiring guide. Keep all body leads disconnected. USB power from a PC or charger does not establish patient isolation. Start the launcher on the paired laptop. A phone hotspot alone does not run the app.
