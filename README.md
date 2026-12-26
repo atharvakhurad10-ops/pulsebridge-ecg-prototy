@@ -2,16 +2,26 @@
 
 PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
 
+## Match the TFT and dashboard
+
+Update **both** boards using the matching pair below. Neither installer requires compiling on Windows. Use a bench ECG simulator only. Keep all body leads disconnected. Download the two ZIPs while signed in to GitHub and leave them zipped in Downloads.
+
+1. **Classic ESP32 Dev Module** — [ESP32 firmware ZIP](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51974403417/artifacts/17922441072). Connect the ESP32 alone. Run **Flash-ESP32.bat**, select its COM port, check the chip and type **FLASH** to replace the firmware.
+2. **Classic Uno ATmega328P with MCUFRIEND TFT** — [Uno firmware ZIP](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51974576729/artifacts/17921937602). With power removed, disconnect the ESP32 TX jumper from Uno D0. Connect the Uno alone. Run **Flash-Uno.bat**, select its COM port and type **FLASH UNO** after the signature check. Requires Python and the avrdude uploader from Arduino AVR Boards. Do not use this firmware on an Uno R4 or a different display.
+3. Power down before reconnecting the UART as shown in [wiring](hardware/wiring.md). Start **Open-PulseBridge.bat** and pair the ESP32 if needed. Open **Live monitoring → Compare a TFT sample**. Enter the number shown after # on the Uno to retrieve that same frame from the last 120 received frames in the current session.
+
+At each 100th sample the ESP32 sends the same sequence, one-decimal BPM, one-decimal RR in milliseconds and whole-number quality over UART and Wi-Fi. The Uno reads the complete line `ECG,sequence,filtered,bpm,quality,leadOff,rr`. It never estimates RR from BPM. Missing rates and intervals show dashes. The new Uno will request an ESP32 update if it receives the old six-field format. Compare equal sample numbers. Refresh times can differ, missing Wi-Fi frames cannot be recovered from the display and the one-way UART has no acknowledgement.
+
 ## Windows shortcut if the ESP32 compiler fails
 
 For a **classic ESP32 Dev Module** only. Use a bench simulator and disconnect all body leads. Unplug the Uno USB and close any serial monitors before starting.
 
 1. Extract the repository, then double-click **Flash-ESP32.bat**. Python 3.11+ and esptool 5 are required. The script uses the copy included with the installed Arduino ESP32 core if available. Otherwise run `python -m pip install "esptool>=5,<6"` once.
 2. Enter the ESP32 port when prompted. The installer checks chip communication first. To check only, run `.\Flash-ESP32.bat --check` in PowerShell. This can reset the board but never writes firmware. If a restricted session denies the port, run the check from your normal desktop PowerShell window. The installer retries temporary access failures up to six times.
-3. The installer opens the [GitHub firmware ZIP](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51945000242/artifacts/17910737064) if needed. Sign in to GitHub and save it in Downloads without extracting it. If your downloads are elsewhere, drag the ZIP onto the batch file.
+3. The installer opens the [GitHub firmware ZIP](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51974403417/artifacts/17922441072) if needed. Sign in to GitHub and save it in Downloads without extracting it. If your downloads are elsewhere, drag the ZIP onto the batch file.
 4. Check the chip identification and type **FLASH** only if you want to replace its firmware. If access is denied, close Arduino Serial Monitor and browser tabs using the port, reconnect the USB cable and check the port number again. After upload, run **Open-PulseBridge.bat** and choose ESP32 setup.
 
-The installer checks the archive SHA-256 and compares its firmware source with your local sketch. It writes four images at the classic ESP32 offsets without a full-chip erase. [Build 5](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51945000242) was built with Arduino ESP32 core 3.3.12. GitHub currently lists March 26, 2027 as the artifact expiry. Save a copy. If the source changes or that ZIP is unavailable, use the local build instructions below. The workflow also saves binaries for future firmware builds. The installer accepts only the pinned build.
+The installer checks the archive SHA-256 and compares its firmware source with your local sketch. It writes four images at the classic ESP32 offsets without a full-chip erase. [Build 7](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51974403417) was built with Arduino ESP32 core 3.3.12. GitHub currently lists March 26, 2027 as the artifact expiry. Save a copy. If the source changes or that ZIP is unavailable, use the local build instructions below. The workflow also saves binaries for future firmware builds. The installer accepts only the pinned build.
 
 ## Quick start on a Windows laptop
 
@@ -107,7 +117,7 @@ To stop, wait for the session to finish, then press Ctrl+C in the launcher. Devi
 ## Connect a classic ESP32 Dev Module
 
 1. Disconnect electrodes and use a USB data cable. Install Arduino CLI with the Espressif esp32 core, or Arduino IDE 2 with that core already installed. You do not need to open the IDE. Close other serial monitors.
-2. Run **Install-ESP32.bat** once. Check the COM port and board type before confirming the firmware replacement. The installer targets esp32:esp32:esp32 only. If compilation fails, nothing is flashed. The Uno display sketch is unchanged.
+2. Run **Install-ESP32.bat** once. Check the COM port and board type before confirming the firmware replacement. The installer targets esp32:esp32:esp32 only. If compilation fails, nothing is flashed. The Uno needs its separate update above.
 3. On the same laptop, open **ESP32 setup** in the dashboard. Enter a trusted 2.4 GHz network name and password, then select the correct serial port. The browser waits for PulseBridge firmware before sending the profile directly over USB. The board stores the profile in flash. USB setup is separate from recording.
 4. The laptop must be reachable from the board on the same private network. The dashboard shows the TCP connection separately from recording. A successful save alone does not confirm association. To change networks or pair another computer, repeat step 3. Use **Forget both networks and laptop** before transferring it.
 
