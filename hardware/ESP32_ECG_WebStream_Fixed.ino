@@ -38,7 +38,7 @@
 #include <freertos/task.h>
 
 // ================= USER CONFIGURATION =================
-// Keep Wi-Fi OFF while testing BPM locally.
+// Network work runs on the streaming task.
 // USB provisioning and streaming are enabled by default.
 #define USE_WIFI 1
 
@@ -714,6 +714,9 @@ void sendSampleToDisplay() {
 Preferences prefs;
 String pairKey, hostHint;
 bool haveProfile = false;
+uint32_t joinStarted = 0;
+String alternateProfile;
+bool usingAlternate = false;
 
 String decodeHex(const String &hex) {
   String out;
@@ -736,14 +739,33 @@ bool applyProfile(String line, bool save) {
   if (!name.length() || name.length()>32 || password.length()<8 || password.length()>63 ||
       key.length()!=64 || !ip.fromString(hint)) return false;
   for (int i=0;i<64;i++) if (!isxdigit(key[i])) return false;
-  if (save && prefs.putString("profile",line)!=line.length()) return false;
+  if (save) {
+    // Only retain another SSID for the same paired receiver. Never restore a former laptop.
+    String previous=prefs.getString("profile","");
+    int sep=previous.indexOf(':');
+    String other=(sep>0 && previous.substring(0,sep)!=line.substring(0,a))
+      ? previous : prefs.getString("alternate","");
+    if (other.indexOf(":"+key+":") < 0 || other.startsWith(line.substring(0,a)+":")) other="";
+    if (prefs.putString("profile",line)!=line.length()) return false;
+    if (other.length()) {
+      if (prefs.putString("alternate",other)!=other.length()) {
+        prefs.remove("alternate");
+        other="";
+      }
+    } else prefs.remove("alternate");
+    alternateProfile=other;
+    usingAlternate=false;
+  }
+  joinStarted=millis();
   pairKey=key;
   hostHint=hint;
+  bool switching=haveProfile;
   haveProfile=true;
-  if (save) {
+  if (save || switching) {
     tcpStreamConnected=false;
     pythonClient.stop();
     WiFi.disconnect();
+    vTaskDelay(pdMS_TO_TICKS(150));
   }
   WiFi.begin(name.c_str(),password.c_str());
   return true;
@@ -759,8 +781,20 @@ void usbSettings() {
         bool ok=applyProfile(line.substring(8),true);
         Serial.println(ok?"PB1:SAVED":"PB1:INVALID");
       }
+      if (line=="PB1:STATUS") {
+        Serial.print("PB1:LINK:");
+        Serial.print(!haveProfile ? "EMPTY" : WiFi.status()!=WL_CONNECTED ? "JOINING" :
+                     tcpStreamConnected ? "STREAM" : "SEARCH");
+        Serial.print(usingAlternate ? ":BACKUP:" : ":PRIMARY:");
+        Serial.println(alternateProfile.length() ? 2 : 1);
+      }
       if (line=="PB1:CLEAR") {
         prefs.remove("profile");
+        prefs.remove("alternate");
+        alternateProfile="";
+        usingAlternate=false;
+        pairKey="";
+        hostHint="";
         tcpStreamConnected=false;
         pythonClient.stop();
         haveProfile=false;
@@ -853,10 +887,22 @@ void sendPythonPacket(
 
 void tcpStreamTask(void*) {
   uint32_t lastTcpAttempt = 0;
+  uint32_t lastActivity = 0;
   TcpSample sample;
   TcpSample batch[10];
   for (;;) {
     usbSettings();
+    // The laptop may be on a hotspot while the home router remains in range.
+    // Keep a working stream, otherwise rotate after a bounded discovery window.
+    bool associated=WiFi.status()==WL_CONNECTED;
+    if (associated && tcpStreamConnected && pythonClient.connected()) joinStarted=millis();
+    if (haveProfile && millis()-joinStarted >= (associated ? 45000UL : 20000UL)) {
+      joinStarted=millis();
+      if (alternateProfile.length()) {
+        String next=usingAlternate ? prefs.getString("profile","") : alternateProfile;
+        if (applyProfile(next,false)) usingAlternate=!usingAlternate;
+      } else if (!associated) applyProfile(prefs.getString("profile",""),false);
+    }
     if (!haveProfile || WiFi.status() != WL_CONNECTED) {
       if (tcpStreamConnected) pythonClient.stop();
       tcpStreamConnected = false;
@@ -880,11 +926,21 @@ void tcpStreamTask(void*) {
         continue;
       }
       Serial.println("TCP_CONNECTED");
+      lastActivity=millis();
       tcpStreamConnected = true;
     }
     if (xQueueReceive(tcpSampleQueue, &sample, pdMS_TO_TICKS(100)) != pdTRUE) {
+      // Keep the receiver's 15-second idle timer alive without generating measurements.
+      if (millis()-lastActivity>=3000UL) {
+        lastActivity=millis();
+        if (pythonClient.print("PB1:IDLE\n")!=9) {
+          tcpStreamConnected=false;
+          pythonClient.stop();
+        }
+      }
       continue;
     }
+    lastActivity=millis();
     int count = 1;
     batch[0] = sample;
     // Briefly wait for a full group so Wi-Fi writes happen in ~20 ms batches.
@@ -946,11 +1002,15 @@ void setup() {
   resetProcessing();
 
 #if USE_WIFI
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
   WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(false);
   prefs.begin("pulsebridge",false);
   if (!applyProfile(prefs.getString("profile",""),false)) Serial.println("PB1:SETUP_REQUIRED");
+  else {
+    String other=prefs.getString("alternate","");
+    if (other.indexOf(":"+pairKey+":")>=0) alternateProfile=other;
+  }
   tcpSampleQueue = xQueueCreate(128, sizeof(TcpSample));
   if (tcpSampleQueue != nullptr) {
     xTaskCreatePinnedToCore(tcpStreamTask, "ecg_tcp_stream", 10240, nullptr, 1, nullptr, 0);
@@ -1164,7 +1224,7 @@ void loop() {
 #endif
 
   // ---------- STATUS ----------
-  if (millis() - lastStatusMs >= STATUS_PERIOD_MS) {
+  if (sampleCounter % DISPLAY_DECIMATION == 0 && millis() - lastStatusMs >= STATUS_PERIOD_MS) {
 
     lastStatusMs =
       millis();
