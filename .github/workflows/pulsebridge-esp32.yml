@@ -22,4 +22,15 @@ jobs:
           arduino-cli core install esp32:esp32@3.3.12
           mkdir PulseBridge
           cp hardware/ESP32_ECG_WebStream_Fixed.ino PulseBridge/PulseBridge.ino
-          arduino-cli compile --fqbn esp32:esp32:esp32 PulseBridge
+          arduino-cli compile --fqbn esp32:esp32:esp32 --build-path "$RUNNER_TEMP/build" PulseBridge
+          mkdir package
+          cp "$RUNNER_TEMP"/build/PulseBridge.ino{,.bootloader,.partitions}.bin package/
+          cp "$HOME/.arduino15/packages/esp32/hardware/esp32/3.3.12/tools/partitions/boot_app0.bin" package/
+          cp hardware/ESP32_ECG_WebStream_Fixed.ino package/
+          echo "$GITHUB_SHA" > package/commit.txt
+          (cd package && sha256sum *.bin *.ino > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PulseBridge-ESP32
+          path: package/
+          if-no-files-found: error
