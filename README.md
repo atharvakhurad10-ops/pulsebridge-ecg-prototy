@@ -2,6 +2,47 @@
 
 PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
 
+## PulseBridge Studio
+
+**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53163774037/artifacts/18411218562) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
+
+| Mode | How to open | What works |
+| --- | --- | --- |
+| Offline | Double-click `studio/PulseBridge-Studio.html` | Browser simulation, local classification, comparisons, journal, reports and snapshot import/export. |
+| Laptop | Install Python 3.11+ on PATH and double-click `Open-Studio.bat` or run `python studio/serve.py` | All offline features plus a local connection to PB-Bench. No dependency installation or IDE required. |
+| Hosted | Deploy the static version described below | Simulation and snapshot review in a web browser. No network access to private boards. |
+
+### Try it without hardware
+
+1. Start in **Signal monitor**. Freeze the trace and select two peaks to measure elapsed time. Numerical tiles keep updating. Choose **Use example** then **Compare**. Change one number to see a mismatch.
+2. Choose **Change source** and try added noise, clipping and a flat signal. Inspect the local classifier in **Signal analysis**.
+3. Save two different snapshots and open **Recordings**. Compare frame averages, open a report, choose **Print / Save PDF**, or export CSV for metric rows and JSON for a full snapshot. Browser snapshots contain up to 120 metric frames and up to three seconds of waveform. CSV is not a raw ECG export. A report freezes the selected data while monitoring continues.
+4. Keep data synthetic. Snapshots and optional wellness entries are stored unencrypted in this browser profile and origin, not on a server. They may be lost if storage is cleared or disabled. File and localhost views have separate storage. Export JSON to move a snapshot. Journal notes are excluded from exported reports. Avoid shared browser profiles.
+
+### When ready for a bench test
+
+Keep the electrode cable disconnected. The simulator generates all data. The existing PB-Bench direct firmware works without a new upload. For simultaneous internet follow [shared network setup](hardware/bench/README.md) with the matching upgraded firmware. The TFT key is used by Wi-Fi settings. Never paste a Wi-Fi password into Studio.
+
+Start the laptop mode and keep its console open. On the same private network as the simulator choose **Change source**, **PB-Bench**, then enter the board's numeric IPv4 address. Direct mode uses 192.168.4.1. With shared Wi-Fi use the address shown during network setup. Keep the laptop connected to the same hotspot as the ESP32. The bridge verifies the simulator page marker and expected test sequence, not the physical board's identity. Local HTTP is unencrypted. Do not expose the bridge or ESP32 to the internet.
+
+Enter the TFT sample number, BPM, RR and quality from one frame in **TFT comparison**. Missing frames remain unavailable. The TFT does not acknowledge what it drew. Compare the same sample ID, not refresh times. Compare at each of the three rates, then check that readings disappear after two seconds without a new frame. Record physical results separately from software checks.
+
+### Model scope
+
+The signal quality classifier fits five-nearest-neighbour classification in the browser using 200 generated windows. Features are amplitude range, mean absolute change and near-peak occupancy. It requires four matching votes and a distance limit or reports uncertainty. The 100 holdout windows use a separate random seed but the same generator. Scores are software checks only. Displayed source quality is a scripted value independent of the classifier. No patient data, disease predictions, HRV estimates, personalized diet or exercise advice.
+
+### Private static hosting
+
+Use a server with Docker Compose, a domain pointing at that server and ports 80 and 443 reserved for Caddy. The configuration protects a single static demo with one shared demo login. It is unsuitable for patient information. The data bridge is excluded. The following commands are for your deployment host, not the Windows launcher.
+
+1. In the studio directory run `docker run --rm -it caddy:2-alpine caddy hash-password` and enter a new demo password when prompted.
+2. Set STUDIO_DOMAIN to the bare site hostname and STUDIO_HASH to the resulting bcrypt hash in the deployment environment. Quote the hash with single quotes in a shell. Never put secrets in Git.
+3. Run `docker compose config --quiet` then `docker compose up -d`. Open the HTTPS address and sign in as `studio` with the password. Verify that a signed-out browser requires authentication. Use `docker compose down` to stop the service.
+
+### Tests
+
+Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53163774037/artifacts/18410909721) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
+
 ## Wireless simulator with no sensor input
 
 Use [the separate bench instructions](hardware/bench/README.md) and **Flash-Bench.bat** for the generated TFT and Wi-Fi demonstration. This test runs its own web page on the ESP32. The device firmware below is a different pair.
