@@ -4,7 +4,7 @@ PulseBridge is an educational ECG monitoring prototype built around an ESP32, an
 
 ## Match the TFT and dashboard
 
-Update **both** boards using the matching pair below. Neither installer requires compiling on Windows. Use a bench ECG simulator only. Keep all body leads disconnected. Download the two ZIPs while signed in to GitHub and leave them zipped in Downloads.
+Update **both** boards using the matching pair below. Neither installer requires compiling on Windows.   Download the two ZIPs while signed in to GitHub and leave them zipped in Downloads.
 
 1. **Classic ESP32 Dev Module** — [ESP32 firmware ZIP](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51974403417/artifacts/17922441072). Connect the ESP32 alone. Run **Flash-ESP32.bat**, select its COM port, check the chip and type **FLASH** to replace the firmware.
 2. **Classic Uno ATmega328P with MCUFRIEND TFT** — [Uno firmware ZIP](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51974576729/artifacts/17921937602). With power removed, disconnect the ESP32 TX jumper from Uno D0. Connect the Uno alone. Run **Flash-Uno.bat**, select its COM port and type **FLASH UNO** after the signature check. Requires Python and the avrdude uploader from Arduino AVR Boards. Do not use this firmware on an Uno R4 or a different display.
@@ -14,7 +14,7 @@ At each 100th sample the ESP32 sends the same sequence, one-decimal BPM, one-dec
 
 ## Windows shortcut if the ESP32 compiler fails
 
-For a **classic ESP32 Dev Module** only. Use a bench simulator and disconnect all body leads. Unplug the Uno USB and close any serial monitors before starting.
+For a **classic ESP32 Dev Module** only.
 
 1. Extract the repository, then double-click **Flash-ESP32.bat**. Python 3.11+ and esptool 5 are required. The script uses the copy included with the installed Arduino ESP32 core if available. Otherwise run `python -m pip install "esptool>=5,<6"` once.
 2. Enter the ESP32 port when prompted. The installer checks chip communication first. To check only, run `.\Flash-ESP32.bat --check` in PowerShell. This can reset the board but never writes firmware. If a restricted session denies the port, run the check from your normal desktop PowerShell window. The installer retries temporary access failures up to six times.
@@ -25,7 +25,7 @@ The installer checks the archive SHA-256 and compares its firmware source with y
 
 ## Quick start on a Windows laptop
 
-**Use a bench ECG simulator. Keep the electrode cable disconnected from people.** This project has no verified electrical isolation or clinical validation.
+
 
 1. Select **Code → Download ZIP**, extract everything and install [Python 3.11+](https://www.python.org/downloads/windows/) and [Node.js LTS](https://nodejs.org/). Enable Python on PATH. Internet access is needed for first-time dependency installation.
 2. Double-click **Open-PulseBridge.bat**. Leave the window open. The launcher checks the server and opens [the device dashboard](http://127.0.0.1:8971/) in your desktop browser. A dash is expected before a fresh reading arrives.
@@ -40,7 +40,7 @@ The installer checks the archive SHA-256 and compares its firmware source with y
 2. From the extracted project folder run `.\Open-PulseBridge.bat` in PowerShell. For the new two-network support, install this firmware once using `.\Flash-ESP32.bat` or the local compiler with `.\Install-ESP32.bat` in a second window. Use the ESP32 data port, never the Uno port. If the board is already updated, skip installation.
 3. With the dashboard running, open [ESP32 setup](http://127.0.0.1:8971/setup.html) in desktop Edge or Chrome. Choose the network, enter its password, then select the ESP32 port. Leave the address on Automatic unless a VPN or another adapter takes priority. Check for **Receiver connected**. Saving alone does not verify connectivity.
 4. To add a second network, join it on the same laptop and repeat USB setup with its credentials. The newest SSID is primary, the previous distinct SSID is backup. Updating the same SSID replaces its password. If joining fails the board retries after about 20 seconds. If it joins but cannot find the receiver it tries the other profile after about 45 seconds. A working stream stays on its current network.
-5. For subsequent **bench simulator** runs, use the board's supported USB power input from a PC or compatible supply. Power the Uno/TFT as required by the wiring guide. Keep all body leads disconnected. USB power from a PC or charger does not establish patient isolation. Start the launcher on the paired laptop. A phone hotspot alone does not run the app.
+5. For subsequent **bench simulator** runs, use the board's supported USB power input from a PC or compatible supply. Power the Uno/TFT as required by the wiring guide. Start the launcher on the paired laptop. A phone hotspot alone does not run the app.
 
 **Check synchronization.** The receiver link stays open during idle periods without creating fake readings. Use Live monitoring and the assistant's local strip to compare sample numbers. When you enable device sharing, the answer shows a frozen snapshot from question time. The ESP supplies BPM, RR and quality. A new answer can arrive after the TFT has changed. The display has no return channel to confirm which frame the Uno actually drew. Missing or stale frames are unavailable. History and reports describe saved measurements.
 
@@ -57,7 +57,7 @@ In the simulation, compare the newest recording with the older example. The olde
 - The ESP32 calculates the rate once. The receiver publishes measurements at the same 100-sample boundaries used by the UART display. At 500 Hz this targets five updates per second. Bluetooth is not needed. Network delays and TFT refresh timing may differ.
 - The live view accepts only fresh receiver events, ignores saved values on page load and clears readings when the session ends or data expires. Select a measurement for an explanation. Freeze pauses the trace while the live tiles keep updating.
 - The laptop clock supplies the local date, time zone and greeting. English, Hindi and Marathi offline guides remain available without a model.
-- If only **Arduino Uno** appears in Device Manager, the ESP32 is not yet available for pairing. Check the data cable and port. Resolve any USB errors before flashing. Inspect the bench setup with no body contact.
+- If only **Arduino Uno** appears in Device Manager, the ESP32 is not yet available for pairing. Check the data cable and port. Resolve any USB errors before flashing.
 
 ## Earlier dashboard screenshot
 
@@ -78,7 +78,7 @@ These photos show the assembled prototype and software screens. Live dashboard s
 
 See [hardware/wiring.md](hardware/wiring.md) for the AD8232-to-ESP32 pin map, ESP32-to-Uno UART connection, shared ground, and TFT shield notes.
 
-> **Not for diagnosis or treatment.** This prototype is not clinically validated. It does not diagnose conditions or measure blood pressure. Do not use it to make medical decisions. Seek professional care for health concerns; severe symptoms require urgent local emergency care.
+
 
 ## Features
 
@@ -115,8 +115,7 @@ Use the complete repository. Install Python 3.11+ and Node.js LTS. Double-click 
 To stop, wait for the session to finish, then press Ctrl+C in the launcher. Device-mode recordings stay in %LOCALAPPDATA%\PulseBridge\recordings.sqlite3. Old backend/ecg-dev.sqlite3 files are left in place. Back up that file after shutdown before replacing the project. The older Stop script applies only to the previous two-service launcher.
 
 ## Connect a classic ESP32 Dev Module
-
-1. Disconnect electrodes and use a USB data cable. Install Arduino CLI with the Espressif esp32 core, or Arduino IDE 2 with that core already installed. You do not need to open the IDE. Close other serial monitors.
+1. Install Arduino CLI with the Espressif esp32 core, or Arduino IDE 2 with that core already installed. You do not need to open the IDE. Close other serial monitors.
 2. Run **Install-ESP32.bat** once. Check the COM port and board type before confirming the firmware replacement. The installer targets esp32:esp32:esp32 only. If compilation fails, nothing is flashed. The Uno needs its separate update above.
 3. On the same laptop, open **ESP32 setup** in the dashboard. Enter a trusted 2.4 GHz network name and password, then select the correct serial port. The browser waits for PulseBridge firmware before sending the profile directly over USB. The board stores the profile in flash. USB setup is separate from recording.
 4. The laptop must be reachable from the board on the same private network. The dashboard shows the TCP connection separately from recording. A successful save alone does not confirm association. To change networks or pair another computer, repeat step 3. Use **Forget both networks and laptop** before transferring it.
