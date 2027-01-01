@@ -4,13 +4,25 @@ PulseBridge is an educational ECG monitoring prototype built around an ESP32, an
 
 ## PulseBridge Studio
 
-**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53167295251/artifacts/18412162650) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
+**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53168335345/artifacts/18412004933) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
 
 | Mode | How to open | What works |
 | --- | --- | --- |
 | Offline | Double-click `studio/PulseBridge-Studio.html` | Browser simulation, local classification, comparisons, journal, reports and snapshot import/export. |
 | Laptop | Install Python 3.11+ on PATH and double-click `Open-Studio.bat` or run `python studio/serve.py` | All offline features plus local profiles and a local connection to PB-Bench. No dependency installation or IDE required. |
 | Hosted | Deploy the private server described below | Simulation, server profiles and snapshot review in a web browser. No network access to private boards. |
+
+### Polar H10 monitor
+
+Use **Open-Polar.bat** on Windows with Python 3.11+ or run `python studio/serve.py --polar --port 8976`. Open http://127.0.0.1:8976/polar in a Bluetooth-enabled Chrome browser. The separate monitor can also be reached with **Polar H10** in a running Studio server. Standalone HTML does not include this feature.
+
+**Direct mode** requires a Polar H10. Select **Connect H10** and choose the wearable in the browser picker. No account, Android app or ESP32 is needed for the laptop display. The H10 communicates wirelessly. Keep the AD8232 and all prototype electrodes disconnected. Stop before closing the tab.
+
+**Phone to laptop** requires a private HTTPS Studio deployment reachable by both browsers. Localhost on a phone points to that phone. In Chrome on Android, sign in to the same private Studio profile as the laptop. Select **Polar H10** on each screen. On Android enable account relay before connecting the sensor and keep the tab in front. On desktop choose **Watch paired account**. All signed-in sessions of this account can receive the stream. The server uses a short in-memory buffer with a three-second validity window. No waveform is written to Studio profiles. Use a single server process. Host only in a trusted environment. Public hosting has not been set up.
+
+**Optional display output** uses the separate [Polar display firmware](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53167883010/artifacts/18412851833). Source sketches are under `hardware/polar`. PolarRelay targets an ESP32 Dev Module and PolarTFT targets an Uno with the 320×240 MCUFRIEND shield. These replace the simulator sketches only if deliberately flashed. Use the existing display UART link at 115200 baud. The ESP32 receives binary packets over USB serial and forwards them to the Uno. No analog inputs are used. Select **Link ESP32 display** on desktop Chrome and choose the relay port. The browser waits for the firmware signature before sending samples. Compare the sample number on both displays. The TFT uses 25 µV per pixel, one sample per column and clips the trace at the panel edges. Its time window differs from the browser. The serial path does not acknowledge drawing.
+
+**Limits.** ECG packets carry signed microvolts at 130 Hz. Heart rate and the latest RR interval come from separate Bluetooth heart-rate notifications. They are shown together at packet arrival without claiming beat-level synchronization. A dash means unavailable. Reconnect after a disconnect. The monitor has no simulator fallback, storage, AI inference, clinical analysis or diagnostic alerts. Protocol reference is the [Polar H10 feature guide](https://github.com/polarofficial/polar-ble-sdk/blob/master/documentation/products/PolarH10.md). This implementation uses browser Bluetooth, not the native mobile SDK. Browser tests use mock notifications. Physical BLE compatibility, latency, UART delivery and display timing remain to be measured.
 
 ### Try it without hardware
 
@@ -52,7 +64,7 @@ Use Docker Compose with a server and a domain pointing to it. Reserve ports 80 a
 
 ### Tests
 
-Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53167295251/artifacts/18412058950) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
+Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53168335345/artifacts/18412727345) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
 
 ## Wireless simulator with no sensor input
 
