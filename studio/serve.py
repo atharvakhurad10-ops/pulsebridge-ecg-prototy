@@ -143,6 +143,7 @@ if __name__=="__main__":
     parser.add_argument("--port",type=int,default=8975)
     parser.add_argument("--no-browser",action="store_true")
     parser.add_argument("--hosted",action="store_true")
+    parser.add_argument("--polar",action="store_true")
     args=parser.parse_args()
     domain=os.environ.get("STUDIO_DOMAIN") if args.hosted else None
     if args.hosted and not domain:parser.error("Set STUDIO_DOMAIN")
@@ -152,8 +153,8 @@ if __name__=="__main__":
         server=start(args.port,db,domain)
     except OSError:
         raise SystemExit("Port busy. Close the earlier Studio window or choose --port 8976.")
-    url=server.origin+"/"
-    print("PulseBridge Studio | Synthetic signals only\n"+url+"\nLeave this window open. Ctrl+C to stop.",flush=True)
+    url=server.origin+("/polar" if args.polar else "/")
+    print("PulseBridge Studio | Simulator and optional Polar H10 monitor\n"+url+"\nLeave this window open. Ctrl+C to stop.",flush=True)
     if not args.no_browser and not domain:
         threading.Timer(.35,webbrowser.open,args=(url,)).start()
     try:

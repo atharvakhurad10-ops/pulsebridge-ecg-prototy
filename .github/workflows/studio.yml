@@ -1,7 +1,7 @@
 name: Studio checks
 on:
   push:
-    paths: ['studio/**', 'Open-Studio.bat', '.github/workflows/studio.yml']
+    paths: ['studio/**', 'Open-Studio.bat', 'Open-Polar.bat', '.github/workflows/studio.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,3 +43,4 @@ jobs:
             studio/compose.yaml
             studio/Caddyfile
             Open-Studio.bat
+            Open-Polar.bat

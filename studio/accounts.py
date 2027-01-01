@@ -174,9 +174,13 @@ def polar(handler,op,name,key,data,send):
                 with srv.stream_lock:
                     items=srv.streams.get(name)
                     if not items:return
-                    remaining=3-(time.monotonic()-items[-1][0])
-                    if remaining<=0:srv.streams.pop(name,None)
-                    else:threading.Timer(remaining,expire).start()
+                    current=time.monotonic()
+                    items=[item for item in items if current-item[0]<3]
+                    if not items:
+                        srv.streams.pop(name,None)
+                        return
+                    srv.streams[name]=items
+                    threading.Timer(3-(current-items[0][0]),expire).start()
             timer=threading.Timer(3,expire)
             timer.daemon=True
             timer.start()
