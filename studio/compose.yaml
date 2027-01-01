@@ -1,5 +1,18 @@
 services:
+  backend:
+    image: python:3.12-slim
+    restart: unless-stopped
+    working_dir: /app
+    command: ["python", "-B", "serve.py", "--hosted", "--no-browser"]
+    environment:
+      STUDIO_DOMAIN: ${STUDIO_DOMAIN:?Set your domain}
+    volumes:
+      - ./serve.py:/app/serve.py:ro
+      - ./accounts.py:/app/accounts.py:ro
+      - ./PulseBridge-Studio.html:/app/PulseBridge-Studio.html:ro
+      - profiles:/data
   dashboard:
+    depends_on: [backend]
     image: caddy:2-alpine
     restart: unless-stopped
     ports:
@@ -10,9 +23,9 @@ services:
       STUDIO_HASH: ${STUDIO_HASH:?Set a bcrypt password hash}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./PulseBridge-Studio.html:/srv/index.html:ro
       - certs:/data
       - config:/config
 volumes:
+  profiles:
   certs:
   config:

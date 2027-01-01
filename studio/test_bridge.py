@@ -11,6 +11,41 @@ class Test(unittest.TestCase):
                   dict(seq=100,bpm=60,rr=1000,quality=92,wave=[0]*80)]:
             with self.assertRaises(ValueError):serve.frame(json.dumps(d))
 
+    def test_profiles(self):
+        srv=serve.start()
+        threading.Thread(target=srv.serve_forever,daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        def post(op,status,data=None,cookie='',origin=srv.origin):
+            conn=http.client.HTTPConnection(srv.host,timeout=5)
+            conn.request('POST','/api/'+op,json.dumps(data or {}),
+                         {'Content-Type':'application/json','Cookie':cookie,'Origin':origin})
+            r=conn.getresponse()
+            body=json.loads(r.read())
+            conn.close()
+            self.assertEqual(r.status,status,body)
+            return r.getheader('Set-Cookie','').split(';')[0],body
+        user=dict(name='first',password='synthetic12345')
+        post('register',403,user,origin='https://example.org')
+        post('session',401)
+        a,doc=post('register',200,user)
+        doc['doc']['journal'].append(dict(day='2027-01-01',note='test',active='',sleep='',water=''))
+        post('sync',200,doc,a)
+        post('sync',409,doc,a)
+        b,other=post('register',200,dict(user,name='second'))
+        self.assertEqual(other['doc']['journal'],[])
+        post('sync',409,doc,b)
+        post('logout',200,cookie=a)
+        post('session',401,cookie=a)
+        post('login',401,dict(user,password='incorrect1234'))
+        self.assertEqual(post('login',200,user)[1]['doc'],doc['doc'])
+        srv.hosted=True
+        self.assertEqual(post('session',200,cookie=b)[1]['doc'],other['doc'])
+        conn=http.client.HTTPConnection(srv.host,timeout=3)
+        conn.request('POST','/pair','{}')
+        self.assertEqual(conn.getresponse().status,404)
+        conn.close()
+
     def test_http(self):
         srv=serve.start()
         threading.Thread(target=srv.serve_forever,daemon=True).start()

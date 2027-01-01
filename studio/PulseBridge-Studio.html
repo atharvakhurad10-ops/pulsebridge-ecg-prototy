@@ -24,59 +24,61 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);paddi
 @media(max-width:980px){aside{position:static;width:100%;padding:12px 18px;gap:10px}.brand{font-size:19px}.brand svg{width:30px;height:30px}.foot{display:none}nav{display:flex;overflow:auto}nav button{white-space:nowrap;width:auto;flex-wrap:nowrap;font-size:14px;padding:9px 11px;gap:7px}main{margin:0;padding:18px}.split{grid-template-columns:1fr}}
 @media(max-width:605px){main{padding:12px}.grid{gap:6px;margin:13px 0}article,.scope,.box{padding:13px}.grid article{padding:11px 8px;border-radius:12px}.num{font-size:22px;letter-spacing:-.7px}.num small{font-size:11px;display:block;margin:0}.grid small{font-size:12px}.spark{height:26px}button,select{font-size:13px;padding:9px}.cap{font-size:10px}header{margin-bottom:14px}.bar{gap:9px}.brand{font-size:18px}}
 @media print{aside,header,button,dialog,#notice,.top,#monitor,#analysis,#library,#journal,#network{display:none!important}html,html.dark{--fg:#102f32;--card:white;--bg:white;--sub:#394d52;--line:#ccd9d6;--green:#00644e;color-scheme:light}main{margin:0;padding:0}.report article{break-inside:avoid}.report{margin:0}.report canvas{height:145px}body{print-color-adjust:exact}}
-</style></head><body>
+.score{display:grid;grid-template-columns:105px 1fr 46px;align-items:center;font-size:13px;margin:.4rem 0}.score progress{width:100%;accent-color:var(--green);height:10px}.score b{text-align:right}#profile{max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#account input{width:100%}#account[open]{max-width:min(420px,94vw)}#syncStatus{color:var(--amber);overflow-wrap:anywhere}</style></head><body>
 <aside><div class="brand"><svg viewBox="0 0 32 32"><path d="M1 16H8L12 6L18 26L22 12L25 16H31" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linejoin="round"/></svg>PulseBridge</div><nav id="nav" aria-label="Workspace"></nav><div class="foot"><div class="cap">Studio · 01</div>Engineering simulator<br>Educational use only</div></aside>
-<main><header class="bar"><div class="flex"><span class="pill" id="badge">● Browser simulation</span><small id="state">Synthetic only</small></div><div class="flex compact"><button id="theme">Dark mode</button><button id="source">Change source</button></div></header>
+<main><header class="bar"><div class="flex"><span class="pill" id="badge">● Browser simulation</span><small id="state">Synthetic only</small></div><div class="flex compact"><button id="profile" hidden>Sign in</button><button id="theme">Dark mode</button><button id="source">Change source</button></div></header><div id="syncStatus" role="status"></div>
 <div class="bar top"><div><h1 id="title">Signal monitor</h1><p id="desc">Generated ECG · No sensor input</p></div><div class="flex"><button id="save" class="primary">Save snapshot</button><button id="reportBtn">View report</button></div></div>
 <section id="monitor">
 <div class="grid" id="tiles"></div>
 <div class="scope"><div class="bar"><div><h2>ECG waveform</h2><small id="sample">Starting…</small></div><div class="flex"><select id="span" aria-label="Trace window"><option value="1">1 second</option><option value="2">2 seconds</option><option value="3" selected>3 seconds</option></select><button id="freeze">Freeze</button><button id="full">Expand</button></div></div>
 <canvas id="trace" aria-label="Synthetic waveform in counts. Select two points to measure elapsed time."></canvas><div class="bar"><small id="cursor">Select two points to measure time</small><small>500 Hz · 200 ms / division</small></div></div>
-<div class="split"><article><div class="bar"><h2>Signal classifier</h2><span class="pill">Local ML</span></div><div class="num gap" id="classify">Collecting</div><p id="explain"></p><button class="gap" id="details">Inspect analysis →</button></article>
+<div class="split"><article><div class="bar"><h2>Signal classifier</h2><span class="pill">Local ML</span></div><div class="num gap" id="classify">Collecting</div><p id="explain"></p><div id="scores"></div><small>Model scores · Synthetic patterns only</small><button class="gap" id="details">Inspect analysis →</button></article>
 <article><div class="bar"><h2>TFT comparison</h2><small id="buffer"></small></div><p id="compareHint">Practice with a sample number and the three displayed values.</p>
 <form id="compare" class="stack"><div class="form"><label>Sample #<input name="seq" type="number" min="100" step="100" required></label><label>BPM<input name="bpm" type="number" required step=".1"></label><label>RR (ms)<input name="rr" type="number" required step=".1"></label><label>Quality (%)<input name="quality" type="number" required min="0" max="100"></label></div><div class="flex"><button class="primary">Compare</button><button type="button" id="copy">Use example</button></div></form><output id="match"></output></article></div></section>
 <section id="analysis" hidden><div class="grid" id="stats"></div><article><div class="bar"><h2>Frame trends</h2><select id="channel"><option value="bpm">BPM</option><option value="rr">RR interval</option><option value="quality">Quality</option></select></div><canvas id="trend"></canvas><small id="trendNote"></small></article>
 <div class="split"><article><h2>Model evaluation</h2><div id="evaluation"></div></article><article><h2>Interpretation</h2><div id="features"></div><p>These are simulator patterns. The rate and interval come from the generator. Repeated frame values are unsuitable for beat-to-beat HRV, rhythm diagnosis or disease prediction.</p></article></div></section>
-<section id="library" class="stack" hidden><article><div class="bar"><h2>Saved snapshots</h2><button id="loadFile">Import JSON</button><input id="file" type="file" accept=".json" hidden></div><p>Each snapshot includes the current waveform and up to 120 metric frames. Saved in this browser on this device. Export before clearing browser data.</p><div id="rows" class="scroll"></div></article><article><h2>Compare two snapshots</h2><div class="form gap"><select aria-label="First snapshot" id="a"></select><select aria-label="Second snapshot" id="b"></select></div><div id="difference"></div></article></section>
-<section id="journal" class="stack" hidden><article><h2>Wellness log</h2><p>Optional personal notes, kept in this browser and excluded from reports. No targets or treatment advice.</p><form id="entry" class="stack"><div class="form"><label>Date<input type="date" name="day" required></label><label>Sleep (hours)<input type="number" name="sleep" min="0" max="24" step=".1"></label><label>Activity (minutes)<input type="number" name="active" min="0" max="1440"></label><label>Water logged (mL)<input type="number" name="water" min="0"></label></div><label>Notes<textarea name="note" maxlength="300" placeholder="Meals, activities or observations"></textarea></label><button>Save daily entry</button></form></article><article id="entries"></article></section>
+<section id="library" class="stack" hidden><article><div class="bar"><h2>Saved snapshots</h2><button id="loadFile">Import JSON</button><input id="file" type="file" accept=".json" hidden></div><p>Each snapshot includes the current waveform and up to 120 metric frames. Guest saves stay in this browser. Signed-in saves use your Studio server.</p><div id="rows" class="scroll"></div></article><article><h2>Compare two snapshots</h2><div class="form gap"><select aria-label="First snapshot" id="a"></select><select aria-label="Second snapshot" id="b"></select></div><div id="difference"></div></article></section>
+<section id="journal" class="stack" hidden><article><h2>Wellness log</h2><p>Practice entries are excluded from reports. Use fictional data. No targets or treatment advice.</p><form id="entry" class="stack"><div class="form"><label>Date<input type="date" name="day" required></label><label>Sleep (hours)<input type="number" name="sleep" min="0" max="24" step=".1"></label><label>Activity (minutes)<input type="number" name="active" min="0" max="1440"></label><label>Water logged (mL)<input type="number" name="water" min="0"></label></div><label>Notes<textarea name="note" maxlength="300" placeholder="Meals, activities or observations"></textarea></label><button>Save daily entry</button></form></article><article id="entries"></article></section>
 <section id="network" hidden class="stack"><article><h2>Choose a data source</h2><p>Browser mode runs without equipment or internet. PB-Bench uses the ESP32 simulator on your private network.</p><div class="flex gap"><button id="choose">Change source</button><button id="setup">Wi-Fi instructions</button></div><div id="instructions" hidden><p>With the Wi-Fi upgrade installed, connect a setup device to PB-Bench using the current TFT key. Go to http://192.168.4.1/ and choose Connect or change network. Join a trusted 2.4 GHz hotspot, then enter the numeric address shown there in Studio. Your laptop and ESP32 must be able to communicate on the same network.</p><p>Direct mode works at 192.168.4.1 without internet. The original simulator firmware supports direct mode only. Keep all electrodes unplugged.</p></div></article><article><h2>Connection diagnostics</h2><div id="diag"></div></article><article><h2>Local storage</h2><p>Use synthetic data only. Browser storage is local and unencrypted. Clearing it removes snapshots and journal entries on this browser.</p><button class="gap" id="erase">Clear Studio data</button></article></section>
 <section id="report" hidden class="report"></section></main>
-<dialog id="modal"><form id="connect" class="stack"><div class="bar"><h2>Signal source</h2><button style="width:auto" type="button" id="close">Close</button></div><label>Source<select style="width:100%" id="mode"><option value="demo">Browser simulation</option><option value="board">PB-Bench · Wi-Fi</option></select></label><label id="patternLabel">Generated signal<select id="pattern" style="width:100%"><option value="clean">Clean waveform</option><option value="noise">Added noise</option><option value="flat">Flat signal</option><option value="clip">Clipped peaks</option></select></label><div id="boardFields" hidden><p id="tip"></p><label>ESP32 IPv4 address<input id="ip" value="192.168.4.1" autocomplete="off"></label></div><button class="primary" id="apply">Start</button><output id="message"></output></form></dialog><div id="notice" role="status"></div><script>'use strict';
-const labels={clean:'Clean',noise:'Noisy',flat:'Flat',clip:'Clipped'};
-const descriptions={clean:'Resembles the clean generated template.',noise:'Rapid changes resemble added noise. Compare with the clean simulation.',flat:'Very little variation across the window.',clip:'Repeated values at the limits resemble clipped peaks.'};
+<dialog id="account"><div class="bar"><h2>Studio profile</h2><button id="dismiss">Close</button></div>
+<p id="identity"></p><form id="auth" class="stack"><label>Username<input id="username" autocomplete="username" pattern="[A-Za-z0-9_\-]{3,32}" required></label>
+<label>Password<input id="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required></label><small>Use 3–32 letters, digits, underscores or hyphens for your name and at least 12 characters for your password.</small>
+<div class="flex"><button class="primary" value="login">Sign in</button><button id="register" value="register">Create account</button></div></form>
+<button id="logout" hidden>Sign out</button><p id="authError" role="alert"></p></dialog>
+<dialog id="modal"><form id="connect" class="stack"><div class="bar"><h2>Signal source</h2><button style="width:auto" type="button" id="close">Close</button></div><label>Source<select style="width:100%" id="mode"><option value="demo">Browser simulation</option><option value="board">PB-Bench · Wi-Fi</option></select></label><label id="patternLabel">Generated signal<select id="pattern" style="width:100%"><option value="clean">Clean waveform</option><option value="noise">Added noise</option><option value="flat">Flat signal</option><option value="clip">Clipped peaks</option><option value="drift">Baseline drift</option><option value="hum">50 Hz interference</option></select></label><div id="boardFields" hidden><p id="tip"></p><label>ESP32 IPv4 address<input id="ip" value="192.168.4.1" autocomplete="off"></label></div><button class="primary" id="apply">Start</button><output id="message"></output></form></dialog><div id="notice" role="status"></div><script>'use strict';
+const labels={clean:'Clean',noise:'Noisy',flat:'Flat',clip:'Clipped',drift:'Baseline drift',hum:'Interference'};
+const descriptions={clean:'Resembles the clean generated template.',noise:'Rapid changes resemble added noise. Compare with the clean simulation.',flat:'Very little variation across the window.',drift:'The baseline moves slowly across the window.',hum:'The pattern resembles periodic electrical noise.',clip:'Repeated values at the limits resemble clipped peaks.'};
 function sample(i,kind,period,amp,noise,ceiling,rand){
  const p=(i%period)/period, g=(c,w)=>Math.exp(-(((p-c)/w)**2));
  let v=amp*(40*g(.14,.035)-60*g(.27,.014)+310*g(.30,.012)-92*g(.33,.019)+76*g(.58,.065));
  if(kind==='flat')v=0;
  if(kind==='clip')v=Math.max(-ceiling,Math.min(ceiling,v));
+ if(kind==='drift')v+=90*Math.sin(Math.PI*i/500);
+ if(kind==='hum')v+=40*Math.sin(2*Math.PI*50*i/500);
  return Math.round(v+(rand()-.5)*noise)
 }
-function randomFor(seed){
- let x=seed>>>0;return ()=>((x=(Math.imul(x,1664525)+1013904223)>>>0)/4294967296)
-}
+const model={"labels":["clean","noise","flat","clip","drift","hum"],"mean":[334.6625,43.767524950165004,11.771324772070281,16.274967275923057,0.048713055555554004,19.29056173860642,34.13567988505748,15.790272029372437],"std":[195.91436546039617,26.321106454618942,16.54343311178102,19.807186697907394,0.1774294337453128,22.628495843575607,19.455144368338384,28.473244400856903],"layers":[[[0.1463321,-1.0203188,0.8936664,-0.0059344,-0.221913,-0.8508665,0.1103223,0.1085054,-0.1740815,0.081451,0.2296971,0.0230925,0.282731,0.3176512,-0.382027,-1.087853,0.0589567,-0.5662165],[0.5325076,-0.429858,0.4938188,-0.3859433,0.3399372,0.4385358,-0.2347584,0.0972444,0.0024437,0.4196693,0.3439894,0.0925099,0.4493946,-0.6966882,-0.3559034,-0.9761026,-0.0555618,0.0008686],[0.523315,-0.8945889,-0.2053822,1.1360789,0.0783339,0.7932449,-1.5462662,0.884604,-0.45243,-0.3621417,1.6006848,0.0213033,0.2427115,-0.5949346,1.0838127,0.1651007,-0.9833919,-1.2835168],[-0.4192377,-0.2471693,-0.0126474,0.5877944,-0.3365959,0.3876187,-0.313554,0.1038998,0.3380787,0.0342303,-0.0219285,-0.0775705,-0.3968327,-0.2260491,0.4256904,0.4901931,0.1210086,-0.0145644],[-0.9428515,1.0680863,-0.2830886,0.4523066,-0.0238245,0.5040155,0.90144,0.352047,0.5016075,-0.6083177,-0.8249919,-0.1427536,-0.8285223,-0.2043683,0.2051691,0.5438534,0.5352595,0.5764307],[0.8401184,0.9425882,-0.6650496,-0.2167276,-1.2394199,-0.1134306,-0.0464783,-0.4236524,0.0412349,-0.1108769,-0.3865902,1.3385619,-0.6024302,0.1923469,-0.1189624,-0.318048,-0.844501,-0.1181396],[-0.1849306,-0.04837,-0.2545702,-0.3382181,0.2239434,-0.1830406,0.3470996,-0.7164763,-0.0248964,0.1509324,0.0481879,0.1680178,-0.7021729,0.3730626,-0.2580655,1.2102808,0.1466253,0.8248475],[0.7693518,-0.0681313,-1.1810454,0.0671532,-0.4732032,-0.8894593,0.0598146,0.3019182,-0.5012838,-0.8250518,0.2799183,1.1418866,0.924492,1.7636883,0.6326061,0.3922517,-0.691375,0.3200435]],[0.1313552,-0.4873683,-0.2470555,0.2836751,0.1292897,0.1140218,-0.515827,0.0213744,-0.1099682,-0.1047658,0.3615217,0.0228069,-0.0967379,-0.2086013,0.3563873,0.0226054,-0.616283,-0.4196634],[[-0.3125101,0.0942391,-0.3264894,0.0546815,0.7696585,-0.3887972,0.4985377,-0.7337833,-0.6174586,-0.6356138],[-0.8543225,0.4145586,0.3029467,-0.2105464,-0.7224144,-0.513949,-0.8833168,-0.2386473,0.9101751,0.0838004],[0.9448175,-1.2033172,-0.582988,-0.0654112,-0.2157226,0.7293247,-0.5626729,0.6029244,-1.1147069,-0.0993294],[0.0030375,0.6264557,0.7693055,0.6894856,0.3811589,0.3542275,0.9986979,0.2733075,-0.0043511,-0.0722716],[0.7328146,0.0529143,0.2463124,-0.0853555,0.1622055,0.9459468,0.7066222,0.5802375,0.1031624,0.6429563],[-0.74412,-0.5555147,0.4610056,0.2333269,0.4789759,0.3097163,0.6334166,0.8624812,0.1886253,0.1425919],[-0.6054487,0.0976963,-0.2464658,-0.5704798,-1.4155385,0.1455421,-0.7545326,-0.3389744,0.17838,0.4954256],[0.3552523,0.5832858,0.2789508,1.01137,0.3426165,0.1498817,0.6575205,0.4517694,0.082838,-0.212011],[-0.5688598,-0.2383058,0.5457233,0.5371725,-0.6183676,-0.1143129,-0.425664,0.2629405,-0.1373483,0.4802681],[0.0906526,-1.1152763,-0.61115,-0.8009238,-0.3471842,0.2715912,-0.7454055,0.4579662,-0.9246738,-0.2347136],[1.043737,-0.2215219,-0.280619,0.9196788,1.6231936,-0.1260259,0.7224211,0.1841375,0.1848397,-0.72265],[-0.6723344,0.60441,0.0069868,-0.2110418,0.1582112,-0.9050929,0.1245578,-0.7473649,-0.0406147,-0.5002272],[1.1630201,0.6186444,-0.2271618,0.4265926,0.4578927,0.0462474,0.1464526,-0.0080248,-0.2419705,0.2891993],[0.5467728,0.8155351,-0.3289854,-0.6974962,-0.0011297,-0.7031264,-0.5722188,-1.0376646,0.5379853,0.1861968],[-0.2499693,0.5583498,0.4410399,0.6645953,0.297662,0.0613639,0.6020159,-0.1900368,1.0289061,-0.7995714],[-0.1773921,0.7279083,0.7927649,-0.6044997,-0.1046397,0.1524995,-0.0236118,-0.3261046,1.0399503,0.2520601],[0.4999056,-0.2516491,-0.4152082,0.117864,-0.4073759,1.0306934,-0.2932754,0.6161466,0.421272,0.9037991],[-0.435618,-0.0589008,0.3619609,-0.8191338,-0.573652,-0.0872614,-0.6117311,0.0808346,0.8019587,0.9854587]],[0.1027696,-0.4495065,0.2251649,0.2804108,0.0671862,-0.0906586,0.5623469,-0.0124878,0.2087167,-0.3725131],[[1.6966216,0.9104506,-1.1546845,-0.8501316,-0.6214895,0.3088615],[-0.0241004,1.0849913,0.8751896,-1.2752358,-0.6836984,-1.4364835],[-1.2870077,0.4383794,0.9024446,1.3848654,-1.2160291,0.0672504],[-0.4129276,0.7908702,1.3113492,-1.9227275,-0.6774275,0.9666229],[-1.2362237,1.0565388,-0.396668,0.1007771,-0.3627517,1.4112065],[1.1140098,-0.7840647,0.6989815,0.3828927,-1.195869,0.8540355],[-1.0318106,0.7851147,1.23304,-1.2025945,-0.5529878,1.3237164],[0.4914997,-1.1564807,0.6908193,0.4621621,-0.9101455,1.3727581],[-0.7975266,0.1469335,0.7557054,1.8133005,-0.6044644,-1.2963809],[1.477935,-0.7480308,0.7900098,0.8866699,-1.0560067,-1.3927317]],[-0.0827334,0.5434487,-0.129675,-0.240628,0.0634908,-0.0503805]],"held":[[100,0,0,0,0,0,0],[0,98,0,0,0,0,2],[0,0,100,0,0,0,0],[0,0,0,100,0,0,0],[0,0,0,0,100,0,0],[0,0,0,0,0,99,1]],"shift":[[88,0,0,3,0,0,9],[0,100,0,0,0,0,0],[0,0,100,0,0,0,0],[0,0,0,100,0,0,0],[0,0,0,0,100,0,0],[3,0,0,0,1,94,2]]};
 function vector(w){
- const hi=Math.max(...w),lo=Math.min(...w),range=hi-lo;
- let diff=0,tail=0;
- for(let i=1;i<w.length;i++){diff+=Math.abs(w[i]-w[i-1]);if(w[i]>=hi-2)tail++}
- return [range/400,diff/(w.length*35),range<10?0:tail/w.length*18]
+ const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
+ const sd=a=>{let m=avg(a);return Math.sqrt(avg(a.map(x=>(x-m)**2)))};
+ const diff=(a,n=1)=>a.slice(n).map((x,i)=>x-a[i]);
+ let peak=Math.max(...w),d=diff(w);
+ return [peak-Math.min(...w),sd(w),avg(d.map(Math.abs)),sd(d),w.filter(v=>peak-v<=1).length/w.length,sd(Array.from({length:15},(_,i)=>avg(w.slice(i*100,i*100+100)))),avg(diff(w,50).map(Math.abs)),avg(diff(d).map(Math.abs))]
 }
-function training(seed,count){
- const rng=randomFor(seed),out=[];
- for(const k of Object.keys(labels))for(let i=0;i<count;i++){
-  const p=285+Math.floor(rng()*255),amp=.78+rng()*.42,noise=k==='noise'?60+120*rng():k==='clip'?0:rng()*5,cap=65+rng()*70;
-  const w=Array.from({length:1500},(_,n)=>sample(n,k,p,amp,noise,cap,rng));
-  out.push({k,x:vector(w)})
+function scores(x){
+ let a=x.map((v,i)=>(v-model.mean[i])/model.std[i]);
+ for(let l=0;l<6;l+=2){
+  let W=model.layers[l];
+  a=model.layers[l+1].map((b,j)=>{let z=a.reduce((s,v,i)=>s+v*W[i][j],b);return l===4?z:Math.tanh(z)})
  }
- return out
+ const ex=a.map(v=>Math.exp(v-Math.max(...a))),sum=ex.reduce((s,x)=>s+x,0);
+ return ex.map(x=>x/sum)
 }
-const fit=training(34673,50);
 function predict(x){
- const choices=fit.map(a=>({k:a.k,d:a.x.reduce((s,v,i)=>s+(v-x[i])**2,0)})).sort((a,b)=>a.d-b.d).slice(0,5);
- const votes={};for(const c of choices)votes[c.k]=(votes[c.k]||0)+1;
- const k=Object.keys(votes).sort((a,b)=>votes[b]-votes[a])[0];
- return votes[k]>=4&&choices[0].d<.6?k:'uncertain'
+ const p=scores(x),best=Math.max(...p);
+ return best<.8?'uncertain':model.labels[p.indexOf(best)]
 }
-const held=training(79827,25),hits=held.filter(a=>predict(a.x)===a.k).length;
 function synth(n,kind){
  const block=Math.floor((n-1)/6000)%3,rr=[1000,800,600][block],wave=[];
  for(let i=Math.max(0,n-1500);i<n;i++){
@@ -111,7 +113,10 @@ const svg=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 let page='monitor',mode='demo',kind='clean',frames=[],wave=[],paused=null,marks=[],saved=[],journal=[],current=null,source='Browser',ip='',lastAt=0,lag=0,version=0,started=0,timer,notification,stale=false,blockedSeq=null;
 const now=()=>performance.now(),date=t=>new Date(t).toLocaleString(),snapshot=()=>({format:'pb-studio-1',date:Date.now(),source,wave:wave.slice(),frames:frames.slice()});
 function toast(s){text('notice',s);clearTimeout(notification);notification=setTimeout(()=>text('notice',''),4000)}
-function persist(key,data){try{localStorage.setItem('pbs.'+key,JSON.stringify(data));return true}catch{toast('Storage unavailable. Export your snapshot before closing.');return false}}
+let profile=null,pending=Promise.resolve(),problem='',saving=0;
+function persist(key,data){
+ if(profile&&key!=='dark'){syncDoc();return true}
+ try{localStorage.setItem('pbs.'+key,JSON.stringify(data));return true}catch{toast('Storage unavailable. Export your snapshot before closing.');return false}}
 function read(key,d){try{return JSON.parse(localStorage.getItem('pbs.'+key)??'null')??d}catch{return d}}
 try{saved=read('saved',[]).map(cleanSnapshot);journal=read('journal',[]).filter(e=>typeof e.day==='string')}catch{toast('Some saved data could not be loaded.')}
 function theme(on){document.documentElement.classList.toggle('dark',on);text('theme',on?'Light mode':'Dark mode')}
@@ -122,7 +127,7 @@ function go(id,record){
  if(id==='report'){current=record||snapshot();if(!current.frames.length)return toast('Wait for a fresh frame.')}
  page=id;pages.forEach((v,i)=>{$(v).hidden=v!==page;$('nav').children[i].classList.toggle('active',v===page)});
  text('title',titles[pages.indexOf(page)]);$('save').hidden=!['monitor','analysis'].includes(page);$('reportBtn').hidden=$('save').hidden;
- text('desc',({monitor:'Generated ECG · No sensor input',analysis:'Engineering metrics for synthetic signals',library:'Review and compare local recordings',journal:'Optional notes · Saved on this browser',network:'Simulator setup and frame delivery',report:'Static copy · Synthetic data only'})[page]);
+ text('desc',({monitor:'Generated ECG · No sensor input',analysis:'Engineering metrics for synthetic signals',library:'Review and compare local recordings',journal:'Optional notes · Simulation only',network:'Simulator setup and frame delivery',report:'Static copy · Synthetic data only'})[page]);
  if(id==='library')library();if(id==='report')report();if(id==='journal')entries();render();
 }
 $('tiles').innerHTML=names.map((n,i)=>'<article><small>'+n+'</small><div class="num"><span id="v'+i+'">—</span><small>'+units[i]+'</small></div><canvas class="spark" id="s'+i+'"></canvas></article>').join('');
@@ -164,6 +169,7 @@ function render(){
  if(!paused)trace();
  text('sample',f?'Sample #'+f.seq+' · '+(paused?'Trace held':'Updating'):'No current frame');
  text('buffer',frames.length+' / 120 frames');
+ $('scores').innerHTML=wave.length<1500?'':scores(vector(wave)).map((p,i)=>'<div class="score"><span>'+labels[model.labels[i]]+'</span><progress max="1" value="'+p+'"></progress><b>'+Math.round(p*100)+'%</b></div>').join('');
  text('classify',result(wave));text('explain',descriptions[classification(wave)]|| (wave.length<1500?'Needs a complete three-second window.':'No clear match in the training examples.'));
  $('copy').hidden=mode!=='demo';text('compareHint',mode==='demo'?'Practice matching a generated frame before testing the TFT.':'Enter all four values from one TFT frame. The board sends no acknowledgement.');
  }
@@ -175,7 +181,11 @@ function render(){
  }
  if(page==='network')$('diag').innerHTML='<table>'+row('Source',source)+row('Last round trip',mode==='board'&&f?lag+' ms':'—')+row('Frame rate target','5 Hz')+row('Missing in buffer',gaps(frames))+row('Newest sample',f?'#'+f.seq:'—')+row('Local bridge',bridge?'Available':'Offline edition')+'</table>';
 }
-$('evaluation').innerHTML='<table>'+row('Model','5 nearest neighbours')+row('Training windows',fit.length)+row('Synthetic holdout',hits+' / '+held.length+' correct')+'</table><p>Uses amplitude range, average sample change and time near the highest value. Training and test sets use different seeds from one generator. These scores do not measure clinical accuracy.</p>';
+function metrics(matrix){
+ const count=matrix.flat().reduce((s,n)=>s+n,0),correct=matrix.reduce((s,r,i)=>s+r[i],0),unknown=matrix.reduce((s,r)=>s+r.at(-1),0);
+ return correct+' / '+count+' correct · '+unknown+' uncertain'
+}
+$('evaluation').innerHTML='<table>'+row('Model','Neural network · 8 → 18 → 10 → 6')+row('Training windows','2,400')+row('Synthetic holdout',metrics(model.held))+row('Changed pulse shape',metrics(model.shift))+'</table><p>Each set includes 100 examples per pattern. These are synthetic tests only. The model measures signal variation, peak saturation and sample differences. It returns Uncertain below a top score of 80%.</p>';
 $('channel').onchange=render;window.addEventListener('resize',render);
 function clearData(){frames=[];wave=[];lastAt=0;paused=null;marks=[];text('freeze','Freeze');text('match','');$('compare').reset();render()}
 function accept(f){
@@ -225,7 +235,7 @@ $('compare').onsubmit=e=>{e.preventDefault();const d=new FormData(e.target);text
 $('details').onclick=()=>go('analysis');$('reportBtn').onclick=()=>go('report');
 function addSnapshot(s){
  if(saved.length>=50)return toast('Export and remove a snapshot before saving more.');
- saved.unshift(cleanSnapshot(s));if(persist('saved',saved))toast('Snapshot saved in this browser')
+ saved.unshift(cleanSnapshot(s));if(persist('saved',saved))toast(profile?'Snapshot added':'Snapshot saved in this browser')
 }
 $('save').onclick=()=>{if(!frames.length)return toast('No frame available.');addSnapshot(snapshot())};
 function download(s,ext){
@@ -240,7 +250,7 @@ function library(){
 }
 $('rows').onclick=e=>{const i=Number(e.target.dataset.i),s=saved[i];if(!s)return;
  const action=e.target.textContent;
- if(action==='Open')go('report',s);else if(action==='Delete'){if(confirm('Delete this local snapshot?')){saved.splice(i,1);persist('saved',saved);library()}}else download(s,action.toLowerCase())
+ if(action==='Open')go('report',s);else if(action==='Delete'){if(confirm('Delete this snapshot?')){saved.splice(i,1);persist('saved',saved);library()}}else download(s,action.toLowerCase())
 };
 function difference(){
  const a=saved[$('a').value],b=saved[$('b').value];if(!a||!b||a===b)return text('difference','Choose two different snapshots.');
@@ -267,7 +277,54 @@ function entries(){
 }
 function today(){const d=new Date();return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
 $('entry').elements.day.value=today();
-$('entry').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(!d.sleep&&!d.water&&!d.note&&!d.active)return toast('Add at least one observation.');journal.unshift(d);persist('journal',journal);entries();e.target.reset();e.target.elements.day.value=today()};
-$('erase').onclick=()=>{if(confirm('Delete all Studio snapshots and wellness entries from this browser?')){saved=[];journal=[];current=null;$('report').replaceChildren();persist('saved',saved);persist('journal',journal);library();entries();toast('Local entries cleared')}};
-runDemo();go('monitor')
+$('entry').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(!d.sleep&&!d.water&&!d.note&&!d.active)return toast('Add at least one observation.');if(journal.length>=1000)return toast('Journal full');journal.unshift(d);persist('journal',journal);entries();e.target.reset();e.target.elements.day.value=today()};
+$('erase').onclick=()=>{if(confirm('Delete all Studio snapshots and wellness entries in this workspace?')){saved=[];journal=[];current=null;$('report').replaceChildren();persist('saved',saved);persist('journal',journal);library();entries();toast('Workspace cleared')}};
+async function accountRequest(op,data={}){
+ const res=await fetch('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
+ const payload=await res.json();
+ if(!res.ok)throw Object.assign(Error(payload.message||'Profile unavailable'),{status:res.status});
+ return payload
+}
+function syncDoc(){
+ const doc=structuredClone({saved,journal});
+ saving++;text('syncStatus','Saving…');
+ pending=pending.then(async()=>{
+  if(problem)return;
+  const r=await accountRequest('sync',{doc,name:profile.name,version:profile.version});
+  profile.version=r.version
+ }).catch(e=>{problem='Unsaved changes. '+e.message}).finally(()=>{
+  saving--;text('syncStatus',problem||(saving?'Saving…':'Saved to profile'))
+ })
+}
+function showProfile(user){
+ const doc=user?user.doc:{saved:read('saved',[]),journal:read('journal',[])};
+ saved=doc.saved.map(cleanSnapshot);journal=doc.journal;profile=user;problem='';
+ text('profile',user?user.name:'Sign in');text('syncStatus','');
+ $('auth').hidden=!!user;$('logout').hidden=!user;
+ text('identity',user?'Signed in as '+user.name+'. Snapshots and notes are saved on this Studio server.':'Guest data stays in this browser. A profile saves new recordings and notes on this server. Use synthetic data only.');
+ $('entry').reset();$('entry').elements.day.value=today();
+ current=null;$('report').replaceChildren();library();entries();go('monitor')
+}
+$('profile').onclick=()=>{$('account').showModal();text('authError','')};
+$('dismiss').onclick=()=>$('account').close();
+async function changeProfile(op){
+ const buttons=$('account').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
+ try{
+  await pending;
+  if(problem&&!confirm('Discard unsaved changes and sign out?'))return;
+  const r=await accountRequest(op,op==='logout'?{}:{name:$('username').value,password:$('password').value});
+  showProfile(op==='logout'?null:r);$('account').close()
+ }catch(e){text('authError',e.message)}
+ finally{$('auth').reset();buttons.forEach(b=>b.disabled=false)}
+}
+$('auth').onsubmit=e=>{e.preventDefault();changeProfile(e.submitter.value)};
+$('logout').onclick=()=>changeProfile('logout');
+window.addEventListener('beforeunload',e=>{if(saving||problem){e.preventDefault();e.returnValue=''}});
+runDemo();go('monitor');
+if(document.documentElement.dataset.accounts==='yes'){
+ $('save').disabled=true;$('entry').querySelector('button').disabled=true;
+ accountRequest('session').then(showProfile).catch(e=>{
+  if(e.status===401)showProfile(null);else text('syncStatus','Profile service unavailable. Guest mode only.')
+ }).finally(()=>{$('profile').hidden=false;$('save').disabled=false;$('entry').querySelector('button').disabled=false})
+}
 </script></body></html>

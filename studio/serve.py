@@ -3,7 +3,8 @@ import argparse
 import http.client
 import ipaddress
 import json
-import math
+import accounts
+import sqlite3
 import os
 from pathlib import Path
 import threading
@@ -53,6 +54,10 @@ def frame(raw):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(10)
+
     def log_message(self,*args):
         pass
 
@@ -64,6 +69,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Content-Type",kind)
         self.send_header("Content-Length",str(len(buf)))
+        if getattr(self,'new_cookie',None):
+            self.send_header('Set-Cookie',self.new_cookie)
         self.end_headers()
         self.wfile.write(buf)
 
@@ -73,11 +80,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.allowed() and self.path in ("/","/index.html"):
             body=(ROOT/"PulseBridge-Studio.html").read_bytes()
-            self.reply(200,body.replace(b'data-bridge="no"',b'data-bridge="yes"',1),"text/html; charset=utf-8")
+            body=body.replace(b'data-bridge="no"', b'data-bridge="no" data-accounts="yes"' if self.server.hosted else b'data-bridge="yes" data-accounts="yes"',1)
+            self.reply(200,body,"text/html; charset=utf-8")
         else:
             self.reply(404,{})
 
     def do_POST(self):
+        if self.allowed() and self.path in ("/api/login","/api/register","/api/session","/api/sync","/api/logout"):
+            try:
+                return accounts.handle(self,self.path[5:])
+            except (sqlite3.Error,ValueError,RecursionError):
+                return self.reply(503,{"message":"Could not save. Check local storage and try again."})
+        if self.server.hosted:
+            return self.reply(404,{})
         if (not self.allowed() or self.headers.get("Origin")!="http://"+self.server.host
             or self.headers.get("Content-Type")!="application/json"
             or self.path not in ("/pair","/read")):
@@ -102,10 +117,20 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200,f)
 
 
-def start(port=0):
-    srv=ThreadingHTTPServer(("127.0.0.1",port),Handler)
+def start(port=0,db=None,domain=None):
+    if db is None:
+        import tempfile
+        db=Path(tempfile.mkdtemp(prefix="pb-test-"))/"test.db"
+    accounts.initialize(db)
+    srv=ThreadingHTTPServer(("0.0.0.0" if domain else "127.0.0.1",port),Handler)
+    srv.db=db
+    srv.guard=threading.Lock()
+    srv.attempts=[]
+    srv.hosted=bool(domain)
     srv.paired=None
     srv.host="127.0.0.1:"+str(srv.server_port)
+    if domain:srv.host=domain
+    srv.origin=("https://" if domain else "http://")+srv.host
     return srv
 
 
@@ -113,14 +138,19 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--port",type=int,default=8975)
     parser.add_argument("--no-browser",action="store_true")
+    parser.add_argument("--hosted",action="store_true")
     args=parser.parse_args()
+    domain=os.environ.get("STUDIO_DOMAIN") if args.hosted else None
+    if args.hosted and not domain:parser.error("Set STUDIO_DOMAIN")
+    storage=Path("/data") if domain else Path(os.getenv("LOCALAPPDATA",str(Path.home())))/"PulseBridge"
+    db=storage/"studio.sqlite3"
     try:
-        server=start(args.port)
+        server=start(args.port,db,domain)
     except OSError:
         raise SystemExit("Port busy. Close the earlier Studio window or choose --port 8976.")
-    url="http://"+server.host+"/"
+    url=server.origin+"/"
     print("PulseBridge Studio | Synthetic signals only\n"+url+"\nLeave this window open. Ctrl+C to stop.",flush=True)
-    if not args.no_browser:
+    if not args.no_browser and not domain:
         threading.Timer(.35,webbrowser.open,args=(url,)).start()
     try:
         server.serve_forever()

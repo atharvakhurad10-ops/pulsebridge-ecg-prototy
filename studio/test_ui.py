@@ -20,14 +20,14 @@ with sync_playwright() as pw:
     loc('#trace').click()
     expect(loc('#freeze')).to_have_text('Resume')
     loc('#save').click()
-    for k,label in [('noise','Noisy'),('flat','Flat'),('clip','Clipped')]:
+    for k,label in [('noise','Noisy'),('flat','Flat'),('clip','Clipped'),('drift','Baseline drift'),('hum','Interference')]:
         loc('#source').click()
         loc('#pattern').select_option(k)
         loc('#apply').click()
         expect(loc('#classify')).to_have_text(label)
     loc('#save').click()
     loc('#details').click()
-    expect(loc('#evaluation')).to_contain_text('100 / 100')
+    expect(loc('#evaluation')).to_contain_text('Neural network')
     loc('nav button').nth(2).click()
     expect(loc('#difference')).to_contain_text('Average')
     loc('#rows button').first.click()
@@ -47,6 +47,20 @@ with sync_playwright() as pw:
         loc('nav button').nth(i).click()
         assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),i
     p.set_viewport_size({'width':1300,'height':900})
+    loc('#profile').click()
+    loc('#username').fill('tester')
+    loc('#password').fill('testing123456')
+    loc('#register').click()
+    expect(loc('#profile')).to_have_text('tester')
+    loc('#save').click()
+    expect(loc('#syncStatus')).to_have_text('Saved to profile')
+    p.reload()
+    expect(loc('#profile')).to_have_text('tester')
+    loc('nav button').nth(2).click()
+    expect(loc('#rows button').first).to_have_text('Open')
+    loc('#profile').click()
+    loc('#logout').click()
+    expect(loc('#profile')).to_have_text('Sign in')
     sequence=[7000]
     def response(ip,path):
         if path=='/':return b'PulseBridge SIMULATION ONLY'

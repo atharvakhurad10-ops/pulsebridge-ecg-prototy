@@ -19,6 +19,7 @@ jobs:
       - run: python studio/test_bridge.py
       - name: Verify deployment configuration
         run: |
+          STUDIO_DOMAIN=studio.example.org STUDIO_HASH=test docker compose -f studio/compose.yaml config --quiet
           docker run --rm -e STUDIO_DOMAIN=studio.example.org -e STUDIO_HASH='$2a$14$01234567890123456789012345678901234567890123456789012' -v "$PWD/studio/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - run: |
           pip install playwright
@@ -37,4 +38,7 @@ jobs:
           path: |
             studio/PulseBridge-Studio.html
             studio/serve.py
+            studio/accounts.py
+            studio/compose.yaml
+            studio/Caddyfile
             Open-Studio.bat
