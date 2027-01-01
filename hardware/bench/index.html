@@ -1,7 +1,19 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PulseBridge • Bench</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#071720;color:#edf7f7;font:16px system-ui}main{width:min(1000px,92%);margin:30px auto}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding-bottom:22px;border-bottom:1px solid #29404a}b{font-size:21px}small,label,p{color:#a5bdc7}em{font: bold 12px system-ui;letter-spacing:1px;color:#ffd89c}h1{letter-spacing:-1.2px;font-size:clamp(25px,4vw,40px);margin:24px 0 12px}section{padding:20px;background:#0e2530;border:1px solid #27424e;border-radius:15px;margin-top:14px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}strong{display:block;font-size:clamp(21px,5vw,43px);font-variant-numeric:tabular-nums;color:#71ebcb}canvas{width:100%;height:210px;display:block;margin-top:16px;background:linear-gradient(#25424c60 1px,transparent 1px),linear-gradient(90deg,#25424c60 1px,transparent 1px);background-size:5% 10%}input,button{font:inherit;border-radius:8px;padding:10px;background:#071720;color:white;border:1px solid #537684;width:100%}button{background:#77e4c8;color:#102729;font-weight:700;cursor:pointer}form{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;align-items:end}output{display:block;margin-top:15px;color:#ffdb98}p{line-height:1.5}#state{color:#8cead6}@media(max-width:620px){section{padding:10px}form{grid-template-columns:1fr 1fr}small{font-size:12px}}
-</style><main><header><b>PulseBridge</b><em>SIMULATION ONLY · SENSOR OFF</em></header>
+a,summary{color:#71ebcb;overflow-wrap:anywhere}summary{cursor:pointer}details{margin-top:16px}#join{grid-template-columns:2fr 2fr 1fr;margin-top:16px}#forget{background:transparent;color:#ffdb98;width:auto}#wifi p{margin:10px 0}input{margin-top:6px}@media(max-width:680px){#join{grid-template-columns:1fr}}</style><main><header><b>PulseBridge</b><em>SIMULATION ONLY · SENSOR OFF</em></header>
+<section id="wifi" hidden>
+<div class="bar"><b>Wi-Fi setup</b><small id="netStatus" role="status">Checking connection…</small></div>
+<p id="hint">Keep PB-Bench for offline use or join a private 2.4 GHz network for internet access on your laptop.</p>
+<div id="links" hidden><a id="openLocal"></a> · <a id="openIP"></a></div>
+<details id="settings" hidden><summary>Connect or change network</summary>
+<form id="join" autocomplete="off" method="post" action="/join">
+<label>Wi-Fi name (SSID)<input name="ssid" required maxlength="32" autocapitalize="off" spellcheck="false"></label>
+<label>Wi-Fi password<input type="password" name="password" autocomplete="off" minlength="8" maxlength="63" required></label>
+<button>Connect ESP32</button></form>
+<p>Use a trusted WPA2 network. Saved on this ESP32 after a successful connection. Forget it before handing the board to someone else.</p>
+<button type="button" id="forget">Forget saved Wi-Fi</button><output id="feedback" role="status"></output></details>
+</section>
 <h1>Display synchronization</h1><div class="bar"><span id="state">Waiting for test source</span><span id="seq">No frame</span></div>
 <div class="metrics"><section><small>Rate · BPM</small><strong id="rate">—</strong></section><section><small>RR · ms</small><strong id="rr">—</strong></section><section><small>Quality · %</small><strong id="quality">—</strong></section></div>
 <section><div class="bar"><b>Generated waveform</b><small>Last 3 s · 500 samples/s</small></div><canvas width="1500" height="400" id="wave"></canvas></section>
@@ -30,4 +42,38 @@ async function poll(){
  try{const r=await fetch('/frame',{cache:'no-store',signal:ctrl.signal});if(r.ok)display(await r.json())}catch{}finally{clearTimeout(timer);setTimeout(poll,100)}
 }
 setInterval(()=>{if(last&&performance.now()-at>2000)clear()},250);poll()
+function networkView(n){
+ el('wifi').hidden=false;el('settings').hidden=!n.setup;
+ const descriptions={joining:'Connecting…',ready:'Connected',temporary:'Connected for this session',rejected:'New network failed',offline:'Retrying saved network',idle:'Direct connection',overlap:'Network address conflict'};
+ el('netStatus').textContent=descriptions[n.state]||'Waiting';
+ el('links').hidden=!n.ip;
+ let hint=n.ip?(n.setup?'Save the address below. Join the same Wi-Fi on your laptop, then open the link. If the name fails, use the numeric address.':'Your browser is using the shared network. Internet depends on your router or hotspot.'):'Use PB-Bench offline or add your private 2.4 GHz network.';
+ if(n.state==='rejected')hint='Check the Wi-Fi name, password and 2.4 GHz setting. '+(n.ip?'Reconnected to the previously saved network.':'The previous profile was kept.');
+ if(n.state==='joining')hint='Wait up to 25 seconds. If the connection drops, reconnect to PB-Bench and reopen this page.';
+ if(n.state==='overlap')hint='This network also uses 192.168.4.x. Choose another network.';
+ if(n.state==='offline')hint='The saved network is unavailable. PB-Bench still works offline.';
+ if(n.state==='temporary')hint+=' Settings could not be saved. Pair again after restart.';
+ el('hint').textContent=hint;
+ if(n.ip)for(const [id,value] of [['openLocal',n.host],['openIP',n.ip]]){
+   const a=el(id);a.href='http://'+value+'/';a.textContent=a.href
+ }
+}
+async function statusCheck(){
+ try{const r=await fetch('/network',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(r.ok)networkView(await r.json())}
+ catch{el('netStatus').textContent='Waiting for ESP32'}
+ setTimeout(statusCheck,2500)
+}
+async function change(path,body){
+ const note=el('feedback');note.textContent='Sending to ESP32…';
+ try{
+  const r=await fetch(path,{method:'POST',headers:{'X-PB-Setup':'1'},body,signal:AbortSignal.timeout(7000)});
+  note.textContent=r.ok?(path==='/join'?'Check the connection status above.':'Network forgotten.'):(r.status===400?'Check the network details.':'Open http://192.168.4.1/ while connected to PB-Bench and try again.');
+ }catch{note.textContent='Reconnect to PB-Bench and check the status.'}
+}
+el('join').onsubmit=e=>{
+ e.preventDefault();const body=new URLSearchParams(new FormData(e.target));e.target.elements.password.value='';
+ change('/join',body)
+};
+el('forget').onclick=()=>{if(confirm('Remove the saved network from this ESP32?'))change('/forget','')};
+statusCheck();
 </script></html>

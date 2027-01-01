@@ -1,9 +1,11 @@
-// Synthetic test source only. No sensor inputs or network credentials.
+// Synthetic test source only. No sensor inputs.
 #include <Arduino.h>
 #include <esp_random.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include "page.h"
+#include <Preferences.h>
+#include <ESPmDNS.h>
 WebServer server(80);
 char passcode[13];
 uint32_t sampleCounter=0;
@@ -37,18 +39,129 @@ void respond() {
   }
   json+="]}"; server.send(200,"application/json",json);
 }
+// Sensor-free bench. Configure only through the password-protected AP.
+Preferences prefs;
+String savedName, savedPass, pendingName, pendingPass;
+String networkState="idle";
+char localName[24];
+bool storeReady=false, joining=false, online=false, tryingNew=false;
+uint32_t startAt=0, retryAt=0;
+bool setupClient(){
+  return server.client().localIP()==WiFi.softAPIP() &&
+         server.hostHeader()==WiFi.softAPIP().toString();
+}
+void reply(int status,const String &text){
+  server.sendHeader("Cache-Control","no-store");
+  server.send(status,"application/json",text);
+}
+bool setupRequest(){
+  // Browsers cannot make this custom-header request across origins.
+  return setupClient() && server.header("X-PB-Setup")=="1" &&
+         server.header("Origin")=="http://"+WiFi.softAPIP().toString();
+}
+void startJoin(bool candidate){
+  online=false;
+  WiFi.disconnect(false,false);
+  tryingNew=candidate;
+  String &name=candidate?pendingName:savedName;
+  String &secret=candidate?pendingPass:savedPass;
+  WiFi.begin(name.c_str(),secret.c_str());
+  joining=true;
+  startAt=millis();
+  if(candidate || networkState!="rejected") networkState="joining";
+}
+void networkTick(){
+  uint32_t now=millis();
+  if(joining){
+    const String &target=tryingNew?pendingName:savedName;
+    if(WiFi.status()==WL_CONNECTED && WiFi.SSID()==target &&
+       WiFi.localIP()!=IPAddress(0,0,0,0)){
+      joining=false;
+      IPAddress ip=WiFi.localIP();
+      if(ip[0]==192 && ip[1]==168 && ip[2]==4){
+        WiFi.disconnect(false,false);
+        networkState="overlap";
+        pendingPass=""; pendingName=""; retryAt=now+60000;
+        return;
+      }
+      online=true;
+      if(tryingNew){
+        // A single record avoids mixing one SSID with another password.
+        String record=pendingName+"\n"+pendingPass;
+        if(storeReady && prefs.putString("wifi",record)==record.length()){
+          savedName=pendingName; savedPass=pendingPass; networkState="ready";
+        } else networkState="temporary";
+      } else if(networkState!="rejected") networkState="ready";
+      pendingPass=""; pendingName="";
+      MDNS.end();
+      if(MDNS.begin(localName)) MDNS.addService("http","tcp",80);
+    } else if(now-startAt>=25000){
+      WiFi.disconnect(false,false);
+      joining=false; pendingName="";pendingPass="";
+      networkState=tryingNew?"rejected":"offline";
+      retryAt=now+(tryingNew?3000:30000);
+    }
+    return;
+  }
+  if(online && WiFi.status()!=WL_CONNECTED){
+    online=false; networkState="offline"; retryAt=now+5000;
+  }
+  if(!online && savedName.length() && (int32_t)(now-retryAt)>=0) startJoin(false);
+}
+void networkRoutes(){
+  storeReady=prefs.begin("pb-bench",false);
+  if(storeReady){
+    String record=prefs.getString("wifi","");
+    int pos=record.indexOf('\n');
+    if(pos>0){savedName=record.substring(0,pos);savedPass=record.substring(pos+1);}
+  }
+  snprintf(localName,sizeof(localName),"pb-%06lx",(unsigned long)(ESP.getEfuseMac()>>24)&0xffffffUL);
+  WiFi.setAutoReconnect(false);
+  const char *headers[]={"X-PB-Setup","Origin"};
+  server.collectHeaders(headers,2);
+  server.on("/network",HTTP_GET,[]{
+    String info="{\"setup\":";
+    info+=setupClient()?"true":"false";
+    info+=",\"state\":\""+networkState+"\",\"ip\":\"";
+    if(online)info+=WiFi.localIP().toString();
+    info+="\",\"host\":\""; info+=localName;
+    info+=".local\"}";
+    reply(200,info);
+  });
+  server.on("/join",HTTP_POST,[]{
+    if(!setupRequest()){reply(403,"{}");return;}
+    String s=server.arg("ssid"),p=server.arg("password");
+    if(s.length()<1||s.length()>32||p.length()<8||p.length()>63||
+       s=="PB-Bench"||s.indexOf('\n')>=0||s.indexOf('\r')>=0||
+       s.length()!=strlen(s.c_str())||p.length()!=strlen(p.c_str())){
+      reply(400,"{}");return;
+    }
+    pendingName=s;pendingPass=p;
+    reply(202,"{}");startJoin(true);
+  });
+  server.on("/forget",HTTP_POST,[]{
+    if(!setupRequest()){reply(403,"{}");return;}
+    if(!storeReady || !prefs.clear()){reply(500,"{}");return;}
+    savedName="";savedPass="";pendingPass="";pendingName="";
+    online=false;joining=false;networkState="idle";MDNS.end();
+    WiFi.disconnect(false,false);reply(200,"{}");
+  });
+  if(savedName.length())startJoin(false);
+}
 void serve(void*) {
-  for (;;) {server.handleClient(); vTaskDelay(pdMS_TO_TICKS(2));}
+  for (;;) {server.handleClient(); networkTick(); vTaskDelay(pdMS_TO_TICKS(2));}
 }
 void setup(){
   Serial2.begin(115200,SERIAL_8N1,16,17);
   guard=xSemaphoreCreateMutex();
-  WiFi.mode(WIFI_AP);
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_AP_STA);
   uint8_t randomBytes[6]; esp_fill_random(randomBytes,6);
   for (int i=0;i<6;i++) snprintf(passcode+2*i,3,"%02X",randomBytes[i]);
   if (!guard || !WiFi.softAP("PB-Bench",passcode)) {delay(3000);ESP.restart();}
   server.on("/",HTTP_GET,[]{server.send_P(200,"text/html",page);});
   server.on("/frame",HTTP_GET,respond);
+  networkRoutes();
   server.begin();
   if (xTaskCreatePinnedToCore(serve,"benchWeb",8192,nullptr,1,nullptr,0)!=pdPASS) ESP.restart();
 }

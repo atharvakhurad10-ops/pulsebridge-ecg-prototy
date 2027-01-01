@@ -24,6 +24,6 @@ source=(base/'ESP32_ECG_WebStream_Fixed.ino').read_text(encoding='utf-8-sig')
 uart=source[source.index('void traceColumn('):source.index('// ================= OPTIONAL PYTHON WIFI',source.index('void traceColumn('))]
 page=(here/'index.html').read_text(encoding='utf-8')
 sketch=(here/'bench.cpp.in').read_text(encoding='utf-8').replace('/*UART*/',uart)
-assert all(s not in sketch for s in ('analogRead','adc1_get','WiFi.begin','sendPythonPacket'))
+assert all(s not in sketch for s in ('analogRead','adc1_get','sendPythonPacket'))
 (out/'BenchESP/BenchESP.ino').write_text(sketch,encoding='utf-8')
 (out/'BenchESP/page.h').write_text('static const char page[] PROGMEM=R"BENCH('+page+')BENCH";\n',encoding='utf-8')
