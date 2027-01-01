@@ -34,11 +34,20 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);paddi
 #wifiBox .other{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border-top:1px solid var(--line);padding-top:14px;font-size:14px}
 #wifiBox .other button{color:var(--green);width:auto;font-size:14px;border:none;padding:0}
 #wifiBox output{margin:0}#wifiBox output:empty{display:none}#wifiBox label{display:block;margin-top:10px}#wifiBox a{font-weight:600}
+#mirror{background:#092a2b;color:#effffa;padding:18px;border-radius:16px;margin:14px 0}#mirror small{color:#addbd2}#panelTrace{display:block;max-width:100%;width:100%;height:auto;background:#041315;image-rendering:pixelated;border-radius:6px}
+.mirrorGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,1fr);align-items:center;gap:18px;margin-top:12px}
+#mirrorId{font-size:22px;color:#85f7c9;font-variant-numeric:tabular-nums}#mirror input{width:140px;margin:0}#mirror button{background:#164849;border-color:#356f6e;color:white}#mirrorMsg{color:#fee0a0}
+@media(max-width:650px){.mirrorGrid{grid-template-columns:1fr}}
 </style></head><body>
 <aside><div class="brand"><svg viewBox="0 0 32 32"><path d="M1 16H8L12 6L18 26L22 12L25 16H31" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linejoin="round"/></svg>PulseBridge</div><nav id="nav" aria-label="Workspace"></nav><div class="foot"><div class="cap">Studio · 01</div>Engineering simulator<br>Educational use only</div></aside>
 <main><header class="bar"><div class="flex"><span class="pill" id="badge">● Browser simulation</span><small id="state">Synthetic only</small></div><div class="flex compact"><button id="wifiOpen" hidden>Connect Wi-Fi</button><button id="wearable" hidden>Polar H10</button><button id="profile" hidden>Sign in</button><button id="theme">Dark mode</button><button id="source">Change source</button></div></header><div id="syncStatus" role="status"></div>
 <div class="bar top"><div><h1 id="title">Signal monitor</h1><p id="desc">Generated ECG · No sensor input</p></div><div class="flex"><button id="save" class="primary">Save snapshot</button><button id="reportBtn">View report</button></div></div>
 <section id="monitor">
+<div id="mirror" hidden>
+<div class="bar"><h2>TFT frame · Wi-Fi</h2><b id="mirrorId">Waiting</b></div>
+<div class="mirrorGrid"><canvas width="300" height="101" id="panelTrace" aria-label="TFT waveform preview from the selected ESP32 frame"></canvas>
+<div class="stack"><small id="mirrorStats"></small><div class="flex"><input id="findSeq" type="number" min="100" step="100" placeholder="Sample #" aria-label="TFT sample number"><button id="findFrame">Show frame</button><button id="follow">Latest</button></div>
+<small id="mirrorMsg" role="status"></small><small>Match the number beside METRIC SAMPLE. This preview uses the ESP32 data. The Uno does not report what it drew.</small></div></div></div>
 <div class="grid" id="tiles"></div>
 <div class="scope"><div class="bar"><div><h2>ECG waveform</h2><small id="sample">Starting…</small></div><div class="flex"><select id="span" aria-label="Trace window"><option value="1">1 second</option><option value="2">2 seconds</option><option value="3" selected>3 seconds</option></select><button id="freeze">Freeze</button><button id="full">Expand</button></div></div>
 <canvas id="trace" aria-label="Synthetic waveform in counts. Select two points to measure elapsed time."></canvas><div class="bar"><small id="cursor">Select two points to measure time</small><small>500 Hz · 200 ms / division</small></div></div>
@@ -147,8 +156,9 @@ const $=id=>document.getElementById(id),text=(id,s)=>$(id).textContent=s;
 const bridge=document.documentElement.dataset.bridge==='yes',pages=['monitor','analysis','library','journal','network','report'],titles=['Signal monitor','Signal analysis','Recordings','Wellness log','Connections','Snapshot report'];
 const paths=['M2 12h5l3-8 4 16 3-8h5','M4 20V9m8 11V4m8 16v-7','M3 5h18v14H3z M7 9h10M7 14h6','M5 3h14v18H5z M3 7h4M3 12h4M3 17h4M10 8h5M10 13h5','M2 8Q12 0 22 8M5 12Q12 6 19 12M8 16Q12 12 16 16M12 20h.1','M5 2h9l5 5v15H5z M14 2v6h5M8 12h8M8 16h8'];
 const svg=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
+let held=null,historyBySeq=new Map();
 let page='monitor',mode='demo',kind='clean',frames=[],wave=[],paused=null,marks=[],saved=[],journal=[],current=null,source='Browser',ip='',lastAt=0,lag=0,version=0,started=0,timer,notification,stale=false,blockedSeq=null;
-const now=()=>performance.now(),date=t=>new Date(t).toLocaleString(),snapshot=()=>({format:'pb-studio-1',date:Date.now(),source,wave:wave.slice(),frames:frames.slice()});
+const now=()=>performance.now(),date=t=>new Date(t).toLocaleString(),snapshot=()=>held||({format:'pb-studio-1',date:Date.now(),source,wave:wave.slice(),frames:frames.slice()});
 function toast(s){text('notice',s);clearTimeout(notification);notification=setTimeout(()=>text('notice',''),4000)}
 let profile=null,pending=Promise.resolve(),problem='',saving=0;
 function persist(key,data){
@@ -186,9 +196,40 @@ function plot(c,data,color,scope=false,grid=false){
 function trace(){
  const len=Number($('span').value)*500,data=(paused||wave).slice(-len);
  plot($('trace'),Array(len-data.length).fill(null).concat(data),'#80f6c9',true,true);
- text('cursor',marks.length===2?'Interval '+Math.abs(marks[1]-marks[0])*2+' ms':marks.length?'Select a second point':paused?'Frozen trace · Metrics continue':'Select two points to measure time')
+ text('cursor',marks.length===2?'Interval '+Math.abs(marks[1]-marks[0])*2+' ms':marks.length?'Select a second point':paused?'Waveform and readings held':'Select two points to measure time')
 }
-function freeze(on){paused=on&&wave.length?wave.slice():null;marks=[];text('freeze',paused?'Resume':'Freeze');trace()}
+function holdFrame(seq){
+ const data=historyBySeq.get(seq),index=frames.findIndex(f=>f.seq===seq);
+ if(!data||index<0){text('mirrorMsg','Sample unavailable. Choose a recent sample received over Wi-Fi.');return}
+ held={format:'pb-studio-1',date:data.date,source,frames:frames.slice(0,index+1),wave:data.wave.slice()};
+ paused=held.wave;marks=[];text('freeze','Resume');text('mirrorMsg','');render()
+}
+function freeze(on){
+ if(on&&wave.length)return holdFrame(frames.at(-1).seq);
+ held=paused=null;marks=[];text('freeze','Freeze');text('mirrorMsg','');render()
+}
+$('findFrame').onclick=()=>holdFrame(Number($('findSeq').value));
+$('follow').onclick=()=>freeze(false);
+function mirrorFrame(f,data){
+ $('mirror').hidden=mode!=='board';
+ if(mode!=='board')return;
+ const ctx=$('panelTrace').getContext('2d');
+ ctx.clearRect(0,0,300,101);
+ text('mirrorId',f?'#'+f.seq+(held?' · Held':''):'Waiting for frames');
+ text('mirrorStats',f?'Newest #'+frames.at(-1).seq+' · '+lag+' ms round trip · '+gaps(frames)+' missing in buffer':'No current data');
+ if(!f)return;
+ const row=v=>50-Math.sign(v)*Math.round(Math.min(400,Math.abs(v))/8);
+ let tail=null;
+ for(let i=0;i<data.length;i+=5){
+  const col=((f.seq-data.length+i)/5)%300;
+  const ys=data.slice(i,i+5).map(row),last=ys.at(-1);
+  if(col&&tail!==null)ys.push(tail);
+  const top=Math.min(...ys),bottom=Math.max(...ys);
+  ctx.fillStyle=top===0||bottom===100?'#ffde62':'#74f3ad';
+  ctx.fillRect(col,top,1,bottom-top+1);tail=last
+ }
+ ctx.clearRect((f.seq/5+3)%300,0,1,101)
+}
 $('trace').onclick=e=>{if(!wave.length)return;if(!paused)freeze(true);const n=Number($('span').value)*500,m=Math.round((n-1)*e.offsetX/$('trace').clientWidth);if(m<n-paused.length)return;if(marks.length===2)marks=[];marks.push(m);trace()};
 $('freeze').onclick=()=>freeze(!paused);$('span').onchange=()=>{marks=[];trace()};
 $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('trace').parentNode.requestFullscreen()}catch{toast('Fullscreen is unavailable here.')}};
@@ -198,25 +239,27 @@ function result(w){const k=classification(w);return labels[k]||(k==='waiting'?'C
 function series(list,key){return list.flatMap((f,i)=>i&&f.seq-list[i-1].seq>100?[null,f[key]]:[f[key]])}
 function row(k,v){return '<tr><td>'+k+'</td><td>'+v+'</td></tr>'}
 function render(){
- const f=frames.at(-1);
- text('state',!f?(stale?'Signal unavailable':'Starting'):(source==='Browser'?'Generated locally':'Board connected')+' · Synthetic only');
- text('badge','● '+(mode==='board'?'PB-Bench':labels[kind]+' demo'));
+ const shown=held?.frames||frames,signal=held?.wave||wave,f=shown.at(-1);
+ text('desc',page==='monitor'?(mode==='idle'?'Connect PB-Bench to receive TFT frames':mode==='board'?'ESP32 simulator · Shared TFT source':'Generated ECG · No sensor input'):$('desc').textContent);
+ text('state',!f?(mode==='idle'?'Waiting for Wi-Fi':stale?'Signal unavailable':'Starting'):(source==='Browser'?'Generated locally':'Board connected')+' · Synthetic only');
+ text('badge','● '+(mode==='idle'?'Disconnected':mode==='board'?'PB-Bench':labels[kind]+' demo'));
  if(page==='monitor'){
- keys.forEach((k,i)=>{text('v'+i,f?f[k].toFixed(i===2?0:1):'—');plot($('s'+i),series(frames,k),['#16ab87','#6596dc','#d59536'][i])});
- if(!paused)trace();
- text('sample',f?'Sample #'+f.seq+' · '+(paused?'Trace held':'Updating'):'No current frame');
+ mirrorFrame(f,signal);
+ keys.forEach((k,i)=>{text('v'+i,f?f[k].toFixed(i===2?0:1):'—');plot($('s'+i),series(shown,k),['#16ab87','#6596dc','#d59536'][i])});
+ trace();
+ text('sample',f?'Sample #'+f.seq+' · '+(paused?'Frame held':'Updating'):'No current frame');
  text('buffer',frames.length+' / 120 frames');
- $('scores').innerHTML=wave.length<1500?'':scores(vector(wave)).map((p,i)=>'<div class="score"><span>'+labels[model.labels[i]]+'</span><progress max="1" value="'+p+'"></progress><b>'+Math.round(p*100)+'%</b></div>').join('');
- text('classify',result(wave));text('explain',descriptions[classification(wave)]|| (wave.length<1500?'Needs a complete three-second window.':'No clear match in the training examples.'));
+ $('scores').innerHTML=signal.length<1500?'':scores(vector(signal)).map((p,i)=>'<div class="score"><span>'+labels[model.labels[i]]+'</span><progress max="1" value="'+p+'"></progress><b>'+Math.round(p*100)+'%</b></div>').join('');
+ text('classify',result(signal));text('explain',descriptions[classification(signal)]|| (signal.length<1500?'Needs a complete three-second window.':'No clear match in the training examples.'));
  $('copy').hidden=mode!=='demo';text('compareHint',mode==='demo'?'Practice matching a generated frame before testing the TFT.':'Enter all four values from one TFT frame. The board sends no acknowledgement.');
  }
  if(page==='analysis'){
- $('stats').innerHTML=keys.map((k,i)=>{const a=frames.map(t=>t[k]);return '<article><small>Mean '+units[i]+'</small><div class="num">'+(f?average(frames,k).toFixed(1):'—')+'</div><small>'+(f?Math.min(...a)+' – '+Math.max(...a):'Waiting')+'</small></article>'}).join('');
- plot($('trend'),series(frames,$('channel').value),'#17ae87',false,true);
- text('trendNote',frames.length+' frames in order · '+gaps(frames)+' missing · gaps break the line');
- $('features').innerHTML='<table>'+row('Window',result(wave))+row('Range',wave.length?Math.max(...wave)-Math.min(...wave)+' counts':'—')+row('Samples',wave.length)+row('Sampling interval','2 ms')+'</table>';
+ $('stats').innerHTML=keys.map((k,i)=>{const a=shown.map(t=>t[k]);return '<article><small>Mean '+units[i]+'</small><div class="num">'+(f?average(shown,k).toFixed(1):'—')+'</div><small>'+(f?Math.min(...a)+' – '+Math.max(...a):'Waiting')+'</small></article>'}).join('');
+ plot($('trend'),series(shown,$('channel').value),'#17ae87',false,true);
+ text('trendNote',shown.length+' frames in order · '+gaps(shown)+' missing · gaps break the line');
+ $('features').innerHTML='<table>'+row('Window',result(signal))+row('Range',signal.length?Math.max(...signal)-Math.min(...signal)+' counts':'—')+row('Samples',signal.length)+row('Sampling interval','2 ms')+'</table>';
  }
- if(page==='network')$('diag').innerHTML='<table>'+row('Source',source)+row('Last round trip',mode==='board'&&f?lag+' ms':'—')+row('Frame rate target','5 Hz')+row('Missing in buffer',gaps(frames))+row('Newest sample',f?'#'+f.seq:'—')+row('Local bridge',bridge?'Available':'Offline edition')+'</table>';
+ if(page==='network')$('diag').innerHTML='<table>'+row('Source',source)+row('Last round trip',mode==='board'&&f?lag+' ms':'—')+row('Frame rate target','5 Hz')+row('Missing in buffer',gaps(frames))+row('Newest sample',frames.length?'#'+frames.at(-1).seq:'—')+row('Local bridge',bridge?'Available':'Offline edition')+'</table>';
 }
 function metrics(matrix){
  const count=matrix.flat().reduce((s,n)=>s+n,0),correct=matrix.reduce((s,r,i)=>s+r[i],0),unknown=matrix.reduce((s,r)=>s+r.at(-1),0);
@@ -224,12 +267,13 @@ function metrics(matrix){
 }
 $('evaluation').innerHTML='<table>'+row('Model','Neural network · 8 → 18 → 10 → 6')+row('Training windows','2,400')+row('Synthetic holdout',metrics(model.held))+row('Changed pulse shape',metrics(model.shift))+'</table><p>Each set includes 100 examples per pattern. These are synthetic tests only. The model measures signal variation, peak saturation and sample differences. It returns Uncertain below a top score of 80%.</p>';
 $('channel').onchange=render;window.addEventListener('resize',render);
-function clearData(){frames=[];wave=[];lastAt=0;paused=null;marks=[];text('freeze','Freeze');text('match','');$('compare').reset();render()}
+function clearData(){held=null;historyBySeq.clear();$('findSeq').value='';text('mirrorMsg','');frames=[];wave=[];lastAt=0;paused=null;marks=[];text('freeze','Freeze');text('match','');$('compare').reset();render()}
 function accept(f){
  if(!valid(f)||!validWave(f.wave)||f.seq===blockedSeq)return;
  blockedSeq=null;
  const prev=frames.at(-1);if(prev&&prev.seq===f.seq)return;if(prev&&prev.seq>f.seq)clearData();
- const {seq,bpm,rr,quality}=f;frames.push({seq,bpm,rr,quality});if(frames.length>120)frames.shift();
+ const {seq,bpm,rr,quality}=f;frames.push({seq,bpm,rr,quality});if(frames.length>120)historyBySeq.delete(frames.shift().seq);
+ historyBySeq.set(seq,{date:Date.now(),wave:f.wave});
  wave=f.wave;lastAt=now();stale=false;render()
 }
 function runDemo(){
@@ -243,13 +287,13 @@ async function boardRequest(path,address){
 async function poll(id){
  if(id!==version)return;
  try{const t=now(),f=await boardRequest('read',ip);if(id!==version)return;lag=Math.round(now()-t);accept(f)}catch{}
- if(id===version)timer=setTimeout(()=>poll(id),150)
+ if(id===version)timer=setTimeout(()=>poll(id),Math.max(45,120-Math.min(75,lag)))
 }
 setInterval(()=>{if(mode==='board'&&lastAt&&now()-lastAt>2000){blockedSeq=frames.at(-1)?.seq;stale=true;clearData()}},250);
 function startBench(addr,f,t){
  clearTimeout(timer);version++;mode='board';ip=addr;blockedSeq=null;source='PB-Bench';lag=Math.round(now()-t);clearData();accept(f);poll(version);
 }
-function showSource(){text('message','');$('mode').value=mode;modeView();$('modal').showModal()}
+function showSource(){text('message','');$('mode').value=mode==='idle'?'board':mode;modeView();$('modal').showModal()}
 function modeView(){
  const b=$('mode').value==='board';$('patternLabel').hidden=b;$('boardFields').hidden=!b;$('apply').disabled=b&&!bridge;
  text('tip',bridge?'Use the numeric PB-Bench address on your private network. The TFT key belongs in your Wi-Fi settings.':'Run Open-Studio.bat from the project for Wi-Fi access. This copy supports offline simulation and saved snapshots.')
@@ -270,8 +314,8 @@ $('connect').onsubmit=async e=>{
  $('modal').close();go('monitor')
 };
 $('setup').onclick=()=>$('instructions').hidden=!$('instructions').hidden;
-$('copy').onclick=()=>{const f=frames.at(-1);if(f)for(const k of ['seq',...keys])$('compare').elements[k].value=f[k]};
-$('compare').onsubmit=e=>{e.preventDefault();const d=new FormData(e.target);text('match',compare(frames,Number(d.get('seq')),keys.map(k=>Number(d.get(k)))))};
+$('copy').onclick=()=>{const f=(held?.frames||frames).at(-1);if(f)for(const k of ['seq',...keys])$('compare').elements[k].value=f[k]};
+$('compare').onsubmit=e=>{e.preventDefault();const d=new FormData(e.target);text('match',compare(held?.frames.some(f=>f.seq===Number(d.get('seq')))?held.frames:frames,Number(d.get('seq')),keys.map(k=>Number(d.get(k)))))};
 $('details').onclick=()=>go('analysis');$('reportBtn').onclick=()=>go('report');
 function addSnapshot(s){
  if(saved.length>=50)return toast('Export and remove a snapshot before saving more.');
@@ -471,8 +515,9 @@ async function connectWifi(join){
 }
 $('wifiForm').onsubmit=e=>{e.preventDefault();connectWifi(!localNet&&canJoin)};
 $('already').onclick=()=>connectWifi(false);
-runDemo();go('monitor');
-if(bridge&&location.pathname==='/start')wifiOpen();
+if(bridge&&location.pathname==='/start'){
+ mode='idle';source='Disconnected';go('monitor');wifiOpen()
+}else{runDemo();go('monitor')}
 if(document.documentElement.dataset.accounts==='yes'){
  $('wearable').hidden=false;$('wearable').onclick=()=>location.assign('/polar');
  $('save').disabled=true;$('entry').querySelector('button').disabled=true;

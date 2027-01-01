@@ -76,11 +76,15 @@ with sync_playwright() as pw:
     sequence=[7000]
     def response(ip,path):
         if path=='/':return b'PulseBridge SIMULATION ONLY'
-        return json.dumps(dict(seq=sequence[0],bpm=75,rr=800,quality=88,wave=[0]*1500))
+        n=sequence[0]
+        bpm,rr,q=[(60,1000,92),(75,800,88),(100,600,96)][((n-1)//6000)%3]
+        return json.dumps(dict(seq=n,bpm=bpm,rr=rr,quality=q,wave=[bpm]*1500))
     s.can_join=True
     with patch.object(serve,'request',side_effect=response),patch.object(serve.bench_wifi,'join') as join:
         p.goto('http://'+s.host+'/start')
         expect(loc('#wifiBox')).to_be_visible()
+        expect(loc('#v0')).to_have_text('—')
+        expect(loc('#state')).to_have_text('Waiting for Wi-Fi')
         loc('#benchKey').fill('wrong')
         loc('#joinNow').click()
         expect(loc('#wifiResult')).to_contain_text('12 characters')
@@ -91,6 +95,29 @@ with sync_playwright() as pw:
         expect(loc('#benchKey')).to_have_value('')
         expect(loc('#sample')).to_contain_text('#7000')
         join.assert_called_once_with('ABCD1234EF56')
+        expect(loc('#mirrorId')).to_have_text('#7000')
+        loc('#freeze').click()
+        sequence[0]=12100
+        expect(loc('#mirrorStats')).to_contain_text('Newest #12100')
+        expect(loc('#v0')).to_have_text('75.0')
+        expect(loc('#v1')).to_have_text('800.0')
+        expect(loc('#v2')).to_have_text('88')
+        expect(loc('#mirrorId')).to_have_text('#7000 · Held')
+        loc('#follow').click()
+        expect(loc('#v0')).to_have_text('100.0')
+        expect(loc('#v1')).to_have_text('600.0')
+        expect(loc('#v2')).to_have_text('96')
+        loc('#findSeq').fill('7100')
+        loc('#findFrame').click()
+        expect(loc('#mirrorMsg')).to_contain_text('unavailable')
+        loc('#findSeq').fill('7000')
+        loc('#findFrame').click()
+        expect(loc('#v0')).to_have_text('75.0')
+        assert p.evaluate('snapshot().wave[0]')==75
+        assert p.evaluate('snapshot().frames.at(-1).seq')==7000
+        loc('#follow').click()
+        sequence[0]=7000
+        expect(loc('#mirrorId')).to_have_text('#7000')
         loc('#wifiOpen').click()
         loc('#lan').click()
         loc('#lanIp').fill('192.168.1.23')
@@ -190,6 +217,6 @@ with sync_playwright() as pw:
     loc('#mode').select_option('board')
     expect(loc('#apply')).to_be_disabled()
     assert not errors,errors
-    print('PASS mock H10 BLE, paired browser relay, serial encoding, stale display, desktop, mobile, offline, report PDF, export, classifier, comparison, mock PB-Bench and stale data')
+    print('PASS TFT frame parity, freeze, gaps, reboot, mock H10 BLE, paired browser relay, serial encoding, stale display, desktop, mobile, offline, report PDF, export, classifier, comparison, mock PB-Bench and stale data')
     browser.close()
 s.shutdown()
