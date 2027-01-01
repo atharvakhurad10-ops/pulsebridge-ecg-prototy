@@ -77,7 +77,30 @@ with sync_playwright() as pw:
     def response(ip,path):
         if path=='/':return b'PulseBridge SIMULATION ONLY'
         return json.dumps(dict(seq=sequence[0],bpm=75,rr=800,quality=88,wave=[0]*1500))
-    with patch.object(serve,'request',side_effect=response):
+    s.can_join=True
+    with patch.object(serve,'request',side_effect=response),patch.object(serve.bench_wifi,'join') as join:
+        p.goto('http://'+s.host+'/start')
+        expect(loc('#wifiBox')).to_be_visible()
+        loc('#benchKey').fill('wrong')
+        loc('#joinNow').click()
+        expect(loc('#wifiResult')).to_contain_text('12 characters')
+        join.assert_not_called()
+        loc('#benchKey').fill('abcd 1234 ef56')
+        loc('#joinNow').click()
+        expect(loc('#wifiBox')).not_to_be_visible()
+        expect(loc('#benchKey')).to_have_value('')
+        expect(loc('#sample')).to_contain_text('#7000')
+        join.assert_called_once_with('ABCD1234EF56')
+        loc('#wifiOpen').click()
+        loc('#lan').click()
+        loc('#lanIp').fill('192.168.1.23')
+        loc('#joinNow').click()
+        expect(loc('#wifiBox')).not_to_be_visible()
+        expect(loc('#ip')).to_have_value('192.168.1.23')
+        join.assert_called_once()
+        loc('#source').click()
+        loc('#mode').select_option('demo')
+        loc('#apply').click()
         loc('#source').click()
         loc('#mode').select_option('board')
         loc('#apply').click()

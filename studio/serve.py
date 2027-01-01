@@ -4,6 +4,7 @@ import http.client
 import ipaddress
 import json
 import accounts
+import bench_wifi
 import sqlite3
 import os
 from pathlib import Path
@@ -80,9 +81,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.allowed() and self.path=="/polar":
             return self.reply(200,(ROOT/"polar.html").read_bytes(),"text/html; charset=utf-8")
-        if self.allowed() and self.path in ("/","/index.html"):
+        if self.allowed() and self.path in ("/","/index.html","/start"):
             body=(ROOT/"PulseBridge-Studio.html").read_bytes()
             body=body.replace(b'data-bridge="no"', b'data-bridge="no" data-accounts="yes"' if self.server.hosted else b'data-bridge="yes" data-accounts="yes"',1)
+            if not self.server.hosted and self.server.can_join:
+                body=body.replace(b'data-bridge="yes"',b'data-bridge="yes" data-wifi="yes"',1)
             self.reply(200,body,"text/html; charset=utf-8")
         else:
             self.reply(404,{})
@@ -97,13 +100,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404,{})
         if (not self.allowed() or self.headers.get("Origin")!="http://"+self.server.host
             or self.headers.get("Content-Type")!="application/json"
-            or self.path not in ("/pair","/read")):
+            or self.path not in ("/pair","/read","/join-bench")):
             return self.reply(403,{})
         try:
             size=int(self.headers.get("Content-Length","0"))
             if not 0<size<200:
                 raise ValueError
-            ip=address(json.loads(self.rfile.read(size))["ip"])
+            data=json.loads(self.rfile.read(size))
+            if self.path=="/join-bench":
+                if not self.server.can_join:return self.reply(403,{})
+                if not isinstance(data,dict) or set(data)!={"key"}:return self.reply(400,{})
+                try:
+                    bench_wifi.join(data["key"])
+                except ValueError:return self.reply(400,{})
+                except OSError:return self.reply(503,{})
+                return self.reply(202,{"requested":True})
+            ip=address(data["ip"])
             if self.path=="/pair":
                 page=request(ip,"/")
                 if b"PulseBridge" not in page or b"SIMULATION ONLY" not in page:
@@ -131,6 +143,7 @@ def start(port=0,db=None,domain=None):
     srv.streams={}
     srv.stream_lock=threading.Lock()
     srv.hosted=bool(domain)
+    srv.can_join=os.name=="nt" and not domain
     srv.paired=None
     srv.host="127.0.0.1:"+str(srv.server_port)
     if domain:srv.host=domain
@@ -153,7 +166,7 @@ if __name__=="__main__":
         server=start(args.port,db,domain)
     except OSError:
         raise SystemExit("Port busy. Close the earlier Studio window or choose --port 8976.")
-    url=server.origin+("/polar" if args.polar else "/")
+    url=server.origin+("/polar" if args.polar else "/start")
     print("PulseBridge Studio | Simulator and optional Polar H10 monitor\n"+url+"\nLeave this window open. Ctrl+C to stop.",flush=True)
     if not args.no_browser and not domain:
         threading.Timer(.35,webbrowser.open,args=(url,)).start()

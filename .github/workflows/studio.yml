@@ -45,6 +45,7 @@ jobs:
             studio/polar.html
             studio/serve.py
             studio/accounts.py
+            studio/bench_wifi.py
             studio/compose.yaml
             studio/Caddyfile
             Open-Studio.bat

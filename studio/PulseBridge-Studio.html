@@ -24,9 +24,19 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);paddi
 @media(max-width:980px){aside{position:static;width:100%;padding:12px 18px;gap:10px}.brand{font-size:19px}.brand svg{width:30px;height:30px}.foot{display:none}nav{display:flex;overflow:auto}nav button{white-space:nowrap;width:auto;flex-wrap:nowrap;font-size:14px;padding:9px 11px;gap:7px}main{margin:0;padding:18px}.split{grid-template-columns:1fr}}
 @media(max-width:605px){main{padding:12px}.grid{gap:6px;margin:13px 0}article,.scope,.box{padding:13px}.grid article{padding:11px 8px;border-radius:12px}.num{font-size:22px;letter-spacing:-.7px}.num small{font-size:11px;display:block;margin:0}.grid small{font-size:12px}.spark{height:26px}button,select{font-size:13px;padding:9px}.cap{font-size:10px}header{margin-bottom:14px}.bar{gap:9px}.brand{font-size:18px}}
 @media print{aside,header,button,dialog,#notice,.top,#monitor,#analysis,#library,#journal,#network{display:none!important}html,html.dark{--fg:#102f32;--card:white;--bg:white;--sub:#394d52;--line:#ccd9d6;--green:#00644e;color-scheme:light}main{margin:0;padding:0}.report article{break-inside:avoid}.report{margin:0}.report canvas{height:145px}body{print-color-adjust:exact}}
-.score{display:grid;grid-template-columns:105px 1fr 46px;align-items:center;font-size:13px;margin:.4rem 0}.score progress{width:100%;accent-color:var(--green);height:10px}.score b{text-align:right}#profile{max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#account input{width:100%}#account[open]{max-width:min(420px,94vw)}#syncStatus{color:var(--amber);overflow-wrap:anywhere}</style></head><body>
+.score{display:grid;grid-template-columns:105px 1fr 46px;align-items:center;font-size:13px;margin:.4rem 0}.score progress{width:100%;accent-color:var(--green);height:10px}.score b{text-align:right}#profile{max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#account input{width:100%}#account[open]{max-width:min(420px,94vw)}#syncStatus{color:var(--amber);overflow-wrap:anywhere}#wifiBox{width:min(570px,95vw);padding:0;overflow:auto}
+#wifiBox::backdrop{background:#041e22bd;backdrop-filter:blur(6px)}
+.wifiHead{background:#0d3034;color:white;padding:22px 24px}.wifiHead span{color:#83e6c4;font-size:12px;letter-spacing:1.5px}.wifiHead h2{font-size:26px;margin-top:8px}
+.wifiBody{padding:20px 24px;display:grid;gap:14px}.wifiTabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#wifiBox .wifiTabs button[aria-pressed=true]{background:var(--lite);color:var(--green);border-color:var(--green)}
+#wifiBox .wifiHead button{width:auto;background:transparent;color:white;border-color:#527778;font-size:13px;padding:5px 10px}
+#benchKey{font:18px monospace;letter-spacing:2px;padding:14px}
+#wifiBox .other{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border-top:1px solid var(--line);padding-top:14px;font-size:14px}
+#wifiBox .other button{color:var(--green);width:auto;font-size:14px;border:none;padding:0}
+#wifiBox output{margin:0}#wifiBox output:empty{display:none}#wifiBox label{display:block;margin-top:10px}#wifiBox a{font-weight:600}
+</style></head><body>
 <aside><div class="brand"><svg viewBox="0 0 32 32"><path d="M1 16H8L12 6L18 26L22 12L25 16H31" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linejoin="round"/></svg>PulseBridge</div><nav id="nav" aria-label="Workspace"></nav><div class="foot"><div class="cap">Studio · 01</div>Engineering simulator<br>Educational use only</div></aside>
-<main><header class="bar"><div class="flex"><span class="pill" id="badge">● Browser simulation</span><small id="state">Synthetic only</small></div><div class="flex compact"><button id="wearable" hidden>Polar H10</button><button id="profile" hidden>Sign in</button><button id="theme">Dark mode</button><button id="source">Change source</button></div></header><div id="syncStatus" role="status"></div>
+<main><header class="bar"><div class="flex"><span class="pill" id="badge">● Browser simulation</span><small id="state">Synthetic only</small></div><div class="flex compact"><button id="wifiOpen" hidden>Connect Wi-Fi</button><button id="wearable" hidden>Polar H10</button><button id="profile" hidden>Sign in</button><button id="theme">Dark mode</button><button id="source">Change source</button></div></header><div id="syncStatus" role="status"></div>
 <div class="bar top"><div><h1 id="title">Signal monitor</h1><p id="desc">Generated ECG · No sensor input</p></div><div class="flex"><button id="save" class="primary">Save snapshot</button><button id="reportBtn">View report</button></div></div>
 <section id="monitor">
 <div class="grid" id="tiles"></div>
@@ -54,6 +64,25 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);paddi
 <label>Password<input id="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required></label><small>Use 3–32 letters, digits, underscores or hyphens for your name and at least 12 characters for your password.</small>
 <div class="flex"><button class="primary" value="login">Sign in</button><button id="register" value="register">Create account</button></div></form>
 <button id="logout" hidden>Sign out</button><p id="authError" role="alert"></p></dialog>
+<dialog id="wifiBox" aria-labelledby="wifiTitle">
+<div class="wifiHead"><div class="bar"><span>PULSEBRIDGE　/　STUDIO</span><button id="wifiClose">Close</button></div>
+<h2 id="wifiTitle">Connect your display</h2></div>
+<form class="wifiBody" id="wifiForm" autocomplete="off">
+<div class="wifiTabs"><button type="button" id="direct" aria-pressed="true">TFT key</button><button type="button" id="lan" aria-pressed="false">Shared Wi-Fi</button></div>
+<div id="directPanel"><b>PB-Bench · Simulator</b>
+<p id="joinHelp">Enter the current key shown on the TFT. Windows will switch to PB-Bench, which may interrupt internet access.</p>
+<label id="keyLabel">12-character TFT key<input id="benchKey" type="password" autocomplete="off" spellcheck="false" maxlength="32" placeholder="XXXX XXXX XXXX"></label>
+<p id="keyHelp">The key changes after each ESP32 restart. Studio sends it only to the local Windows helper.</p></div>
+<div id="lanPanel" hidden><b>Stay on your internet connection</b>
+<p>Use the same Wi-Fi as the ESP32. Enter the board address from its setup page. This requires the shared-network firmware.</p>
+<label>ESP32 IPv4 address<input id="lanIp" placeholder="192.168.1.42" autocomplete="off"></label></div>
+<button class="primary" id="joinNow">Join PB-Bench and open monitor</button>
+<button type="button" id="already">Already connected? Check display</button>
+<output id="wifiResult" role="status"></output>
+<details><summary>Keep internet access during setup</summary><p>On a second device, join PB-Bench with the TFT key and open <a href="http://192.168.4.1/" target="_blank" rel="noreferrer">192.168.4.1</a>. Choose Connect or change network and enter your 2.4 GHz hotspot details there. Use Shared Wi-Fi here with the address it shows. If that option is missing, the board may have the older direct-only firmware.</p></details>
+<div class="other"><button type="button" id="tryDemo">Browser demo</button><a href="/polar">Polar H10</a><a href="http://127.0.0.1:8977/" target="_blank" rel="noreferrer">Test loop ↗</a></div>
+<small>PB-Bench uses simulated data only. Keep the AD8232 leads disconnected.</small>
+</form></dialog>
 <dialog id="modal"><form id="connect" class="stack"><div class="bar"><h2>Signal source</h2><button style="width:auto" type="button" id="close">Close</button></div><label>Source<select style="width:100%" id="mode"><option value="demo">Browser simulation</option><option value="board">PB-Bench · Wi-Fi</option></select></label><label id="patternLabel">Generated signal<select id="pattern" style="width:100%"><option value="clean">Clean waveform</option><option value="noise">Added noise</option><option value="flat">Flat signal</option><option value="clip">Clipped peaks</option><option value="drift">Baseline drift</option><option value="hum">50 Hz interference</option></select></label><div id="boardFields" hidden><p id="tip"></p><label>ESP32 IPv4 address<input id="ip" value="192.168.4.1" autocomplete="off"></label></div><button class="primary" id="apply">Start</button><output id="message"></output></form></dialog><div id="notice" role="status"></div><script>'use strict';
 const labels={clean:'Clean',noise:'Noisy',flat:'Flat',clip:'Clipped',drift:'Baseline drift',hum:'Interference'};
 const descriptions={clean:'Resembles the clean generated template.',noise:'Rapid changes resemble added noise. Compare with the clean simulation.',flat:'Very little variation across the window.',drift:'The baseline moves slowly across the window.',hum:'The pattern resembles periodic electrical noise.',clip:'Repeated values at the limits resemble clipped peaks.'};
@@ -217,6 +246,9 @@ async function poll(id){
  if(id===version)timer=setTimeout(()=>poll(id),150)
 }
 setInterval(()=>{if(mode==='board'&&lastAt&&now()-lastAt>2000){blockedSeq=frames.at(-1)?.seq;stale=true;clearData()}},250);
+function startBench(addr,f,t){
+ clearTimeout(timer);version++;mode='board';ip=addr;blockedSeq=null;source='PB-Bench';lag=Math.round(now()-t);clearData();accept(f);poll(version);
+}
 function showSource(){text('message','');$('mode').value=mode;modeView();$('modal').showModal()}
 function modeView(){
  const b=$('mode').value==='board';$('patternLabel').hidden=b;$('boardFields').hidden=!b;$('apply').disabled=b&&!bridge;
@@ -231,7 +263,7 @@ $('connect').onsubmit=async e=>{
   const addr=$('ip').value.trim();text('message','Checking simulator…');$('apply').disabled=true;
   try{const t=now(),f=await boardRequest('pair',addr);
    if(!$('modal').open)return;
-   clearTimeout(timer);version++;mode='board';ip=addr;blockedSeq=null;source='PB-Bench';lag=Math.round(now()-t);clearData();accept(f);poll(version);
+   startBench(addr,f,t);
   }catch{text('message','No simulator response. Check the address, Wi-Fi and hotspot isolation.');return}
   finally{$('apply').disabled=false}
  }
@@ -386,7 +418,61 @@ async function changeProfile(op){
 $('auth').onsubmit=e=>{e.preventDefault();changeProfile(e.submitter.value)};
 $('logout').onclick=()=>changeProfile('logout');
 window.addEventListener('beforeunload',e=>{if(saving||problem){e.preventDefault();e.returnValue=''}});
+const canJoin=document.documentElement.dataset.wifi==='yes';
+let localNet=false,attempt=0;
+function wifiTab(lan){
+ localNet=lan;
+ $('direct').setAttribute('aria-pressed',String(!lan));$('lan').setAttribute('aria-pressed',String(lan));
+ $('directPanel').hidden=lan;$('lanPanel').hidden=!lan;$('already').hidden=lan||!canJoin;
+ $('keyLabel').hidden=$('keyHelp').hidden=!canJoin;
+ if(!canJoin)text('joinHelp','In your Wi-Fi settings, join PB-Bench with the current TFT key, then check the display here. Direct mode may interrupt internet access.');
+ $('benchKey').value='';text('wifiResult','');
+ text('joinNow',lan?'Connect on shared Wi-Fi':canJoin?'Join PB-Bench and open monitor':'Check display')
+}
+function wifiBusy(value){
+ for(const id of ['joinNow','already','direct','lan','benchKey','lanIp'])$(id).disabled=value
+}
+function wifiOpen(){
+ wifiTab(false);$('wifiBox').showModal()
+}
+$('wifiOpen').hidden=!bridge;$('wifiOpen').onclick=wifiOpen;
+$('wifiClose').onclick=()=>$('wifiBox').close();
+$('wifiBox').onclose=()=>{attempt++;$('benchKey').value='';wifiBusy(false)};
+$('tryDemo').onclick=()=>{$('wifiBox').close();runDemo();go('monitor')};
+$('direct').onclick=()=>wifiTab(false);$('lan').onclick=()=>wifiTab(true);
+async function connectWifi(join){
+ if(!bridge)return;
+ const id=++attempt,addr=localNet?$('lanIp').value.trim():'192.168.4.1';
+ if(join&&!/^[a-f0-9]{12}$/i.test($('benchKey').value.replace(/\s/g,'')))return text('wifiResult','Enter all 12 characters shown on the TFT, using 0–9 and A–F.');
+ if(!addr)return text('wifiResult','Enter the IP address shown during setup.');
+ wifiBusy(true);
+ try{
+  if(join){
+   text('wifiResult','Requesting a temporary Windows Wi-Fi connection…');
+   const body=JSON.stringify({key:$('benchKey').value.replace(/\s/g,'').toUpperCase()});$('benchKey').value='';
+   const r=await fetch('/join-bench',{method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(6000)});
+   if(!r.ok)throw Error()
+  }
+  const deadline=Date.now()+(join?22000:0);
+  do{
+   if(attempt!==id||!$('wifiBox').open)return;
+   text('wifiResult','Waiting for a valid PB-Bench simulator frame…');
+   try{
+    const t=now(),f=await boardRequest('pair',addr);
+    if(attempt!==id||!$('wifiBox').open)return;
+    $('ip').value=addr;startBench(addr,f,t);$('wifiBox').close();go('monitor');toast('Connected to PB-Bench');return
+   }catch{}
+   if(Date.now()>=deadline)break;
+   await new Promise(resolve=>setTimeout(resolve,1100))
+  }while(Date.now()<deadline);
+  if(attempt===id)text('wifiResult',localNet?'No simulator response. Check the IP address and that the hotspot allows devices to communicate.':'No simulator response. Check the current key, join PB-Bench in Windows Wi-Fi settings, then check the display again.')
+ }catch{if(attempt===id)text('wifiResult','Windows could not start the connection. Join PB-Bench in Wi-Fi settings and choose Already connected.')}
+ finally{if(attempt===id)wifiBusy(false)}
+}
+$('wifiForm').onsubmit=e=>{e.preventDefault();connectWifi(!localNet&&canJoin)};
+$('already').onclick=()=>connectWifi(false);
 runDemo();go('monitor');
+if(bridge&&location.pathname==='/start')wifiOpen();
 if(document.documentElement.dataset.accounts==='yes'){
  $('wearable').hidden=false;$('wearable').onclick=()=>location.assign('/polar');
  $('save').disabled=true;$('entry').querySelector('button').disabled=true;

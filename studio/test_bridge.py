@@ -59,6 +59,42 @@ class Test(unittest.TestCase):
         self.assertEqual(conn.getresponse().status,404)
         conn.close()
 
+    def test_wifi(self):
+        import bench_wifi
+        from xml.etree import ElementTree
+        for key in ['bad','<>1234567890',None,123]:
+            with self.assertRaises(ValueError):bench_wifi.profile(key)
+        xml=ElementTree.fromstring(bench_wifi.profile('abc123def456'))
+        self.assertEqual(xml.findtext('.//{*}keyMaterial'),'ABC123DEF456')
+        self.assertEqual(xml.findtext('.//{*}SSID/{*}name'),'PB-Bench')
+        with tempfile.TemporaryDirectory() as folder:
+            srv=serve.start(db=Path(folder)/'test.db')
+            threading.Thread(target=srv.serve_forever,daemon=True).start()
+            try:
+                srv.can_join=True
+                def post(payload,origin=srv.origin):
+                    conn=http.client.HTTPConnection(srv.host,timeout=3)
+                    conn.request('POST','/join-bench',json.dumps(payload),
+                                 {'Content-Type':'application/json','Origin':origin})
+                    r=conn.getresponse()
+                    self.assertNotIn(b'ABC123DEF456',r.read())
+                    conn.close()
+                    return r.status
+                d={'key':'ABC123DEF456'}
+                with patch.object(bench_wifi,'join') as join:
+                    self.assertEqual(post(d,'https://elsewhere.example'),403)
+                    self.assertEqual(post(dict(d,ssid='other')),400)
+                    join.assert_not_called()
+                    self.assertEqual(post(d),202)
+                    join.assert_called_once_with(d['key'])
+                    join.side_effect=OSError('offline')
+                    self.assertEqual(post(d),503)
+                    srv.hosted=True
+                    self.assertEqual(post(d),404)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_http(self):
         folder=tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
