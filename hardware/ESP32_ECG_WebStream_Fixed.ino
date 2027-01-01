@@ -666,29 +666,40 @@ const char* rhythmText() {
 // ================= UNO/MEGA UART =================
 
 void sendStatusToDisplay(const char* state) {
-
   Serial2.print("STATE=");
   Serial2.println(state);
+}
 
-  if (latestBPM > 0.0f) {
-    Serial2.print("BPM=");
-    Serial2.println(latestBPM, 1);
-  } else {
-    Serial2.println("BPM=--");
+// Five consecutive filtered samples per 10 ms column. Send the envelope
+// plus endpoints so a narrow peak survives horizontal compression.
+// W + 8 hex sample digits + first/top/bottom/last (2 each) + CRC-8 + LF.
+void traceColumn(uint32_t seq, float value) {
+  static uint32_t prev;
+  static uint8_t count, first, top, bottom;
+  if (!isfinite(value)) { count=0; return; }
+  if (seq != prev+1U) count=0;
+  prev=seq;
+  uint8_t y = value >= 400 ? 0 : value <= -400 ? 100 : 50-(int)roundf(value/8);
+  if (!count) top=bottom=first=y;
+  if (y<top) top=y;
+  if (y>bottom) bottom=y;
+  ++count;
+  if (seq%5) return;
+  bool complete=count==5;
+  count=0;
+  if (!complete || Serial2.availableForWrite()<20) return;
+  const char hex[]="0123456789ABCDEF";
+  uint8_t data[9]={(uint8_t)(seq>>24),(uint8_t)(seq>>16),(uint8_t)(seq>>8),
+                   (uint8_t)seq,first,top,bottom,y,0};
+  char line[20]; line[0]='W'; line[19]='\n';
+  for (int i=0;i<9;i++) {
+    if (i<8) {
+      data[8]^=data[i];
+      for (int j=0;j<8;j++) data[8]=(data[8]<<1)^((data[8]&128)?7:0);
+    }
+    line[1+i*2]=hex[data[i]>>4]; line[2+i*2]=hex[data[i]&15];
   }
-
-  if (latestRR > 0.0f) {
-    Serial2.print("RR=");
-    Serial2.println(latestRR, 1);
-  } else {
-    Serial2.println("RR=--");
-  }
-
-  Serial2.print("QUALITY=");
-  Serial2.println(latestQuality, 0);
-
-  Serial2.print("RHYTHM=");
-  Serial2.println(rhythmText());
+  Serial2.write((const uint8_t*)line,sizeof(line));
 }
 
 // Sends one display packet only when called by the 5 Hz decimated path.
@@ -1027,7 +1038,7 @@ void setup() {
   Serial.println("PERMANENT BPM-STABLE ECG ESP32 CORE");
   Serial.println("================================");
   Serial.println("Sampling: 500 Hz");
-  Serial.println("Display UART: 5 Hz");
+  Serial.println("Display UART: 100 Hz trace, 5 Hz metrics");
   Serial.println("Display baud: 115200");
   Serial.println("ADC fault confirm: 25 samples");
   Serial.println("Notch: 50 Hz");
@@ -1142,6 +1153,7 @@ void loop() {
       if (!adcFaultLatched) {
         resetProcessing();
         adcFaultLatched = true;
+        Serial2.println("STATE=ADC_INPUT_FAULT");
         latestBPM = 0.0f;
         latestRR = 0.0f;
         latestQuality = 0.0f;
@@ -1206,8 +1218,8 @@ void loop() {
   updateQuality(filtered);
 
   // ---------- DISPLAY ----------
-  // Keep ECG processing at 500 Hz, but send only 5 packets/second to the
-  // Arduino UNO/TFT. This prevents UART backlog and TFT redraw overload.
+  traceColumn(sampleCounter, filtered);
+  // Continue sending numerical frames at 5 Hz.
   if ((sampleCounter % DISPLAY_DECIMATION) == 0UL) {
     sendSampleToDisplay();
   }
@@ -1241,9 +1253,7 @@ void loop() {
     Serial.print(" SAMPLES=");
     Serial.println(sampleCounter);
 
-    sendStatusToDisplay(
-      "MEASURING"
-    );
+
   }
 }
 
