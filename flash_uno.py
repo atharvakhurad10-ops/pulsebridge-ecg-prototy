@@ -7,8 +7,8 @@ from pathlib import Path
 from zipfile import ZipFile
 from flash_prebuilt import ROOT, archive, ports
 
-DIGEST = "406bfcac501c115a50dcb3faba46673931fd6269eb8e4f6c15eb6b3c274a6446"
-URL = "https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51974576729/artifacts/17921937602"
+DIGEST = "a3df6c3a86cacdbd08123d1993f7b8180898aa9ddb51508fe07591646795837c"
+URL = "https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53152514119/artifacts/18407510639"
 SOURCE = "ECGenius_UNO_TFT_DASHBOARD.ino"
 
 

@@ -11,8 +11,8 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 ARCHIVE = "PulseBridge-ESP32"
-DOWNLOAD = "https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/51974403417/artifacts/17922441072"
-DIGEST = "9d60f3c09c893bd7ecfcb04bf7e1459756fa60bccfd4df782425045e25c16435"
+DOWNLOAD = "https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53152514129/artifacts/18407501114"
+DIGEST = "b00847a8b85a4e1c73525f0e6dc2ec8d6a459284136297d727c58c0064cd6ba3"
 SOURCE = "ESP32_ECG_WebStream_Fixed.ino"
 FILES = (("0x1000", "PulseBridge.ino.bootloader.bin"), ("0x8000", "PulseBridge.ino.partitions.bin"),
          ("0xe000", "boot_app0.bin"), ("0x10000", "PulseBridge.ino.bin"))
