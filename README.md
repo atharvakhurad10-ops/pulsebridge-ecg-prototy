@@ -4,13 +4,19 @@ PulseBridge is an educational ECG monitoring prototype built around an ESP32, an
 
 ## PulseBridge Studio
 
-**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53169626389/artifacts/18413821578) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
+**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53170500222/artifacts/18414580339) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
 
 | Mode | How to open | What works |
 | --- | --- | --- |
 | Offline | Double-click `studio/PulseBridge-Studio.html` | Browser simulation, local classification, comparisons, journal, reports and snapshot import/export. |
 | Laptop | Install Python 3.11+ on PATH and double-click `Open-Studio.bat` or run `python studio/serve.py` | All offline features plus local profiles and a local connection to PB-Bench. No dependency installation or IDE required. |
 | Hosted | Deploy the private server described below | Simulation, server profiles and snapshot review in a web browser. No network access to private boards. |
+
+### Continuous software checks
+
+Extract the complete Studio ZIP, including the hardware folder. Install Python 3.11+ and Node.js 20+ on PATH. Double-click `Run-Tests.bat` or run `python -B studio/loop.py` from the project root. Open http://127.0.0.1:8977/ to see results, pause, resume or stop. Keep the runner console open. Each cycle waits 30 seconds after the last one completes. Use `--interval 60` for a longer delay or `--once` for a single terminal run. Restart manually after a reboot. History retains the last 60 cycles in memory.
+
+The loop uses generated input, mocked PB-Bench responses and fresh temporary databases. It exercises the bench dashboard, 36 classifier windows, 10,000 signed samples and backend account boundaries each cycle. It never opens a physical device. GitHub Studio checks separately run the Chromium suite and host-compiled C++ tests on relevant changes.
 
 ### Polar H10 monitor
 
@@ -66,7 +72,7 @@ Use Docker Compose with a server and a domain pointing to it. Reserve ports 80 a
 
 ### Tests
 
-Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53169626389/artifacts/18413618418) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
+Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53170500222/artifacts/18413528285) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
 
 ## Wireless simulator with no sensor input
 
