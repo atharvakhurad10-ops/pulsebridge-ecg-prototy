@@ -37,10 +37,18 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);paddi
 <form id="compare" class="stack"><div class="form"><label>Sample #<input name="seq" type="number" min="100" step="100" required></label><label>BPM<input name="bpm" type="number" required step=".1"></label><label>RR (ms)<input name="rr" type="number" required step=".1"></label><label>Quality (%)<input name="quality" type="number" required min="0" max="100"></label></div><div class="flex"><button class="primary">Compare</button><button type="button" id="copy">Use example</button></div></form><output id="match"></output></article></div></section>
 <section id="analysis" hidden><div class="grid" id="stats"></div><article><div class="bar"><h2>Frame trends</h2><select id="channel"><option value="bpm">BPM</option><option value="rr">RR interval</option><option value="quality">Quality</option></select></div><canvas id="trend"></canvas><small id="trendNote"></small></article>
 <div class="split"><article><h2>Model evaluation</h2><div id="evaluation"></div></article><article><h2>Interpretation</h2><div id="features"></div><p>These are simulator patterns. The rate and interval come from the generator. Repeated frame values are unsuitable for beat-to-beat HRV, rhythm diagnosis or disease prediction.</p></article></div></section>
-<section id="library" class="stack" hidden><article><div class="bar"><h2>Saved snapshots</h2><button id="loadFile">Import JSON</button><input id="file" type="file" accept=".json" hidden></div><p>Each snapshot includes the current waveform and up to 120 metric frames. Guest saves stay in this browser. Signed-in saves use your Studio server.</p><div id="rows" class="scroll"></div></article><article><h2>Compare two snapshots</h2><div class="form gap"><select aria-label="First snapshot" id="a"></select><select aria-label="Second snapshot" id="b"></select></div><div id="difference"></div></article></section>
+<section id="library" class="stack" hidden><article><div class="bar"><h2>Saved snapshots</h2><button id="replayOpen">Replay ECG file</button><button id="loadFile">Import JSON</button><input id="file" type="file" accept=".json" hidden></div><p>Each snapshot includes the current waveform and up to 120 metric frames. Guest saves stay in this browser. Signed-in saves use your Studio server.</p><div id="rows" class="scroll"></div></article><article><h2>Compare two snapshots</h2><div class="form gap"><select aria-label="First snapshot" id="a"></select><select aria-label="Second snapshot" id="b"></select></div><div id="difference"></div></article></section>
 <section id="journal" class="stack" hidden><article><h2>Wellness log</h2><p>Practice entries are excluded from reports. Use fictional data. No targets or treatment advice.</p><form id="entry" class="stack"><div class="form"><label>Date<input type="date" name="day" required></label><label>Sleep (hours)<input type="number" name="sleep" min="0" max="24" step=".1"></label><label>Activity (minutes)<input type="number" name="active" min="0" max="1440"></label><label>Water logged (mL)<input type="number" name="water" min="0"></label></div><label>Notes<textarea name="note" maxlength="300" placeholder="Meals, activities or observations"></textarea></label><button>Save daily entry</button></form></article><article id="entries"></article></section>
 <section id="network" hidden class="stack"><article><h2>Choose a data source</h2><p>Browser mode runs without equipment or internet. PB-Bench uses the ESP32 simulator on your private network.</p><div class="flex gap"><button id="choose">Change source</button><button id="setup">Wi-Fi instructions</button></div><div id="instructions" hidden><p>With the Wi-Fi upgrade installed, connect a setup device to PB-Bench using the current TFT key. Go to http://192.168.4.1/ and choose Connect or change network. Join a trusted 2.4 GHz hotspot, then enter the numeric address shown there in Studio. Your laptop and ESP32 must be able to communicate on the same network.</p><p>Direct mode works at 192.168.4.1 without internet. The original simulator firmware supports direct mode only. Keep all electrodes unplugged.</p></div></article><article><h2>Connection diagnostics</h2><div id="diag"></div></article><article><h2>Local storage</h2><p>Use synthetic data only. Browser storage is local and unencrypted. Clearing it removes snapshots and journal entries on this browser.</p><button class="gap" id="erase">Clear Studio data</button></article></section>
 <section id="report" hidden class="report"></section></main>
+<dialog id="replay" style="width:min(900px,94vw)"><div class="bar"><h2>Recorded ECG</h2><button id="replayClose">Close</button></div>
+<p>Use a de-identified recording. Select a CSV with one amplitude per line and an optional “value” header. Enter the recording’s actual sample rate. Files stay in memory and are cleared on close.</p>
+<div class="flex"><label>Sample rate (Hz) <input id="rate" type="number" min="1" max="2000" step="1" placeholder="Hz" style="width:105px"></label><input aria-label="Recording" id="recordFile" type="file" accept=".csv,.txt" style="max-width:100%"><button id="recordLoad">Load</button><button id="recordExample">Synthetic example</button></div>
+<p role="status" id="recordInfo">No file loaded</p>
+<canvas id="recordTrace" style="width:100%;height:240px" aria-label="Recorded samples"></canvas>
+<input type="range" aria-label="Playback position" id="position" min="0" max="0" value="0" style="width:100%" disabled>
+<div class="bar"><button id="playFile" disabled>Play</button><output id="clock"></output></div>
+<small>Five-second view · Auto-scaled amplitude · Playback only · No medical interpretation</small></dialog>
 <dialog id="account"><div class="bar"><h2>Studio profile</h2><button id="dismiss">Close</button></div>
 <p id="identity"></p><form id="auth" class="stack"><label>Username<input id="username" autocomplete="username" pattern="[A-Za-z0-9_\-]{3,32}" required></label>
 <label>Password<input id="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required></label><small>Use 3–32 letters, digits, underscores or hyphens for your name and at least 12 characters for your password.</small>
@@ -285,6 +293,64 @@ async function accountRequest(op,data={}){
  if(!res.ok)throw Object.assign(Error(payload.message||'Profile unavailable'),{status:res.status});
  return payload
 }
+let recording=[],hz=0,animation=0,loadId=0;
+function pauseFile(){
+ cancelAnimationFrame(animation);animation=0;text('playFile','Play')
+}
+function drawFile(){
+ const end=+$('position').value,start=Math.max(0,end-5*hz);
+ const samples=recording.slice(start,end);
+ while(samples.length<5*hz)samples.push(null);
+ plot($('recordTrace'),samples,'#11af90',false,true);
+ text('clock',(end/hz).toFixed(2)+' / '+(recording.length/hz).toFixed(2)+' s')
+}
+function clearFile(){
+ loadId++;pauseFile();recording=[];hz=0;
+ $('playFile').disabled=$('position').disabled=true;
+ $('position').value=0;$('recordTrace').width=1;text('clock','');text('recordInfo','No file loaded')
+}
+function openFile(values,rate,origin){
+ recording=values;hz=rate;
+ $('position').max=values.length;$('position').value=0;
+ $('playFile').disabled=$('position').disabled=false;
+ text('recordInfo',origin+' · '+values.length+' samples · '+hz+' Hz');drawFile()
+}
+$('replayOpen').onclick=()=>$('replay').showModal();
+$('replayClose').onclick=()=>$('replay').close();
+$('replay').onclose=()=>{clearFile();$('recordFile').value='';$('rate').value=''};
+$('recordFile').onchange=$('rate').oninput=clearFile;
+$('recordExample').onclick=()=>{
+ clearFile();$('recordFile').value='';$('rate').value=500;
+ openFile(Array.from({length:6000},(_,i)=>sample(i,'clean',400,1,0,98,()=>0)),500,'Generated example')
+};
+$('recordLoad').onclick=async()=>{
+ clearFile();const ticket=loadId,file=$('recordFile').files[0],rate=+$('rate').value;
+ try{
+  if(!Number.isInteger(rate)||rate<1||rate>2000)throw Error('Enter the file sample rate from 1 to 2000 Hz.');
+  if(!file||file.size>4000000)throw Error('Choose a file up to 4 MB.');
+  const raw=await file.text();if(ticket!==loadId)return;
+  const rows=raw.trim().split(/\r?\n/);
+  if(/^value$/i.test(rows[0].trim()))rows.shift();
+  if(rows.length<2||rows.length>500000)throw Error('Use 2 to 500,000 samples.');
+  const values=rows.map((s,i)=>{
+   if(!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s.trim())||!(Math.abs(+s)<=1e9))throw Error('Invalid sample '+(i+1)+'. Use one number per line.');
+   return +s
+  });
+  openFile(values,rate,'Recorded file')
+ }catch(e){if(ticket===loadId)text('recordInfo',e.message)}
+};
+$('position').oninput=()=>{pauseFile();drawFile()};
+$('playFile').onclick=()=>{
+ if(animation)return pauseFile();
+ const pos=$('position');if(+pos.value>=recording.length)pos.value=0;
+ const base=+pos.value,begin=performance.now();text('playFile','Pause');
+ function advance(t){
+  pos.value=Math.min(recording.length,base+Math.floor((t-begin)*hz/1000));drawFile();
+  if(+pos.value>=recording.length)return pauseFile();
+  animation=requestAnimationFrame(advance)
+ }
+ animation=requestAnimationFrame(advance)
+};
 function syncDoc(){
  const doc=structuredClone({saved,journal});
  saving++;text('syncStatus','Saving…');
