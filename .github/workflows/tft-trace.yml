@@ -1,0 +1,19 @@
+name: TFT trace round trip
+on:
+  push:
+    paths:
+      - hardware/test_trace.py
+      - hardware/ESP32_ECG_WebStream_Fixed.ino
+      - hardware/ECGenius_UNO_TFT_DASHBOARD.ino
+      - .github/workflows/tft-trace.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 hardware/test_trace.py
