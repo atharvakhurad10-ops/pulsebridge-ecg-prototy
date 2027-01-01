@@ -1,7 +1,7 @@
 name: Studio checks
 on:
   push:
-    paths: ['studio/**', 'Open-Studio.bat', 'Open-Polar.bat', '.github/workflows/studio.yml']
+    paths: ['studio/**', 'Open-Studio.bat', 'Open-Polar.bat', 'Run-Tests.bat', 'hardware/bench/test.cjs', '.github/workflows/studio.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python studio/test_bridge.py
+      - run: python -B studio/loop.py --once
+      - name: Exercise firmware packet paths
+        run: |
+          python hardware/test_trace.py
+          g++ -std=c++17 -Wall -Wextra -Ihardware/polar/tests hardware/polar/tests/pipeline.cpp -o /tmp/frames
+          node hardware/polar/tests/frames.cjs | /tmp/frames
       - name: Verify deployment configuration
         run: |
           STUDIO_DOMAIN=studio.example.org STUDIO_HASH=test docker compose -f studio/compose.yaml config --quiet
@@ -44,3 +49,10 @@ jobs:
             studio/Caddyfile
             Open-Studio.bat
             Open-Polar.bat
+            Run-Tests.bat
+            studio/loop.py
+            studio/loop.html
+            studio/loop_checks.cjs
+            studio/test_bridge.py
+            hardware/bench/index.html
+            hardware/bench/test.cjs

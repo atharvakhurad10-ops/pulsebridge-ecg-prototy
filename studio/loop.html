@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Test loop · PulseBridge</title><style>
+*{box-sizing:border-box}body{margin:auto;max-width:1050px;padding:4vh 4vw;color:#e7f6f5;background:#08191e;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header,.bar,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}header{border-bottom:1px solid #23434a;padding-bottom:18px}small,p,footer,summary{color:#a1bdc3}header b{letter-spacing:.03em}h1{font-size:clamp(26px,5vw,40px);letter-spacing:-.04em;line-height:1.2;margin:30px 0 8px}h2{font-size:17px;margin:0}button{cursor:pointer;border-radius:9px;padding:9px 15px;font:inherit;background:#152f36;border:1px solid #34606a;color:inherit}button:first-child{background:#78e7c2;color:#09261e;font-weight:600}button:disabled{opacity:.5;cursor:default}section,article{background:#10272d;border:1px solid #24434b;padding:18px;border-radius:15px}section{margin:14px 0}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:20px}strong{font-size:clamp(24px,4vw,33px);display:block}#chart{display:flex;gap:3px;height:50px;margin:18px 0 8px;align-items:end}i{flex:1;background:#28444b;border-radius:3px;height:20%;min-width:1px}i.passed{background:#60dbad}i.failed{background:#ff9682}.passed,#mode{color:#75ebc1}.failed{color:#ffac98}.testing{color:#faca7c}.pending{color:#98adb4}details{border-top:1px solid #27444b;margin-top:12px;padding-top:12px}summary{cursor:pointer}.row{display:grid;grid-template-columns:1fr auto 80px;text-align:right;margin-top:-21px;padding-left:22px}.row b{text-align:left;color:#e2eeef}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:#bcd3d7}footer{font-size:13px}#failure{color:#ffa999}a{color:#8ce2cf}@media(max-width:600px){.cards{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr auto;font-size:13px}.row small{display:none}article,section{padding:13px}#chart{gap:2px}}
+</style></head><body>
+<header><b>PulseBridge　/　Test lab</b><small>Local software tests · Synthetic data</small></header>
+<div class="bar"><div><h1>Continuous tests</h1><span id="mode" role="status">Connecting…</span></div><div><button id="toggle" disabled>Pause</button> <button id="stop" disabled>Stop</button></div></div>
+<div class="cards"><article><small>Cycle</small><strong id="cycle">—</strong></article><article><small>Passed</small><strong id="passed" class="passed">—</strong></article><article><small>Failed</small><strong id="failed" class="failed">—</strong></article><article><small>Last duration</small><strong id="duration">—</strong></article></div>
+<section><div class="bar"><h2>Cycle history</h2><small id="time"></small></div><div id="chart"></div><small>Last 60 cycles · Height shows duration · Newest on the right</small></section>
+<section><h2>Checks</h2><div id="checks"></div></section>
+<pre id="failure"></pre><footer>Expand a check to see the test output. Pause and Stop take effect after the current cycle. Closing the tab leaves the runner active. Browser automation, C++ builds and hardware tests are outside this loop.</footer>
+<script>
+const $=id=>document.getElementById(id),set=(id,v)=>$(id).textContent=v;
+let paused=false,stopped=false;
+async function refresh(){
+ try{
+  const s=await (await fetch('/state',{cache:'no-store'})).json();
+  paused=s.mode==='paused';const busy=s.cycle>s.passed+s.failed,latest=s.history.at(-1);
+  stopped=s.mode==='stopping';
+  set('mode',stopped?'Stopping…':paused?(busy?'Pausing after this cycle':'Paused'):busy?'Running checks…':'Next cycle in '+Math.max(0,Math.ceil(s.next-Date.now()/1000))+' s');
+  set('toggle',paused?'Resume':'Pause');$('toggle').disabled=$('stop').disabled=stopped;
+  for(const k of ['cycle','passed','failed'])set(k,s[k]);
+  set('duration',latest?(latest.ms/1000).toFixed(1)+' s':'—');
+  set('time',latest?'Last completed '+new Date(latest.at*1000).toLocaleTimeString():'Waiting for first result');
+  const max=Math.max(1,...s.history.map(x=>x.ms));
+  $('chart').replaceChildren(...Array.from({length:60},(_,i)=>{
+   const el=document.createElement('i'),r=s.history[i-60+s.history.length];
+   if(r){el.className=r.ok?'passed':'failed';el.style.height=Math.max(8,100*r.ms/max)+'%';el.title='Cycle '+r.cycle+' · '+el.className+' · '+r.ms+' ms'}return el
+  }));
+  s.rows.forEach((r,i)=>{
+   let el=$('checks').children[i];
+   if(!el){el=document.createElement('details');el.innerHTML='<summary><span class="row"><b></b><span></span><small></small></span></summary><pre></pre>';$('checks').append(el)}
+   const [name,badge,time]=el.querySelector('.row').children;name.textContent=r.name;badge.textContent=r.status;badge.className=r.status;
+   time.textContent=r.ms?r.ms+' ms':'—';el.querySelector('pre').textContent=r.detail||'Awaiting output'
+  });
+  if(s.lastFailure)set('failure','Last failure · cycle '+s.lastFailure.cycle+' · '+s.lastFailure.name+'\n'+s.lastFailure.detail)
+ }catch{set('mode',stopped?'Stopped':'Runner unavailable · Showing last results');$('toggle').disabled=$('stop').disabled=true}
+}
+async function command(op){try{const r=await fetch('/'+op,{method:'POST'});if(!r.ok)throw Error();if(op==='stop')stopped=true;await refresh()}catch{set('mode','Cannot reach runner')}}
+$('toggle').onclick=()=>command(paused?'resume':'pause');
+$('stop').onclick=()=>{if(confirm('Stop the test server after the current cycle?'))command('stop')};
+refresh();setInterval(()=>{if(!stopped)refresh()},1000)
+</script></body></html>

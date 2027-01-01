@@ -1,6 +1,8 @@
 import threading,unittest,json,http.client
 from unittest.mock import patch
 import serve
+import tempfile
+from pathlib import Path
 
 
 class Test(unittest.TestCase):
@@ -12,7 +14,9 @@ class Test(unittest.TestCase):
             with self.assertRaises(ValueError):serve.frame(json.dumps(d))
 
     def test_profiles(self):
-        srv=serve.start()
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        srv=serve.start(db=Path(folder.name)/'test.db')
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -56,7 +60,9 @@ class Test(unittest.TestCase):
         conn.close()
 
     def test_http(self):
-        srv=serve.start()
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        srv=serve.start(db=Path(folder.name)/'test.db')
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
