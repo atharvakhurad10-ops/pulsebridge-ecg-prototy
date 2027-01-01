@@ -122,6 +122,9 @@ def handle(handler,op):
             row=db.execute('SELECT name FROM sessions WHERE token=? AND expires>?',(key,now)).fetchone()
             if not row:return send(401,'Sign in to continue')
             name=row[0]
+        if op in ('publish','watch','end'):
+            if data.get('name')!=name:return send(409,'Account changed')
+            return polar(handler,op,name,key,data,send)
         if op=='sync':
             if name!=data.get('name') or type(data.get('version'))!=int:
                 return send(409,'Account changed. Export your work and reload.')
@@ -135,3 +138,46 @@ def handle(handler,op):
             return handler.reply(200,{'version':data['version']+1})
         payload,version=db.execute('SELECT data,version FROM users WHERE name=?',(name,)).fetchone()
         return handler.reply(200,{'name':name,'version':version,'doc':json.loads(payload)})
+
+
+def polar(handler,op,name,key,data,send):
+    """Optional private relay. Retain up to three seconds in RAM only."""
+    srv=handler.server
+    with srv.stream_lock:
+        now=time.monotonic()
+        stream=srv.streams.get(name)
+        if stream and now-stream[-1][0]>=3:
+            srv.streams.pop(name,None)
+            stream=None
+        if op=='watch':
+            packets=[f for t,owner,f in stream or [] if now-t<3]
+            return handler.reply(200,{'packets':packets})
+        if op=='end':
+            if stream and stream[-1][1]==key:srv.streams.pop(name,None)
+            return send(200,'Stopped')
+        f=data.get('packet')
+        if not isinstance(f,dict) or set(f)!={'seq','bpm','rr','wave'}:
+            return send(400,'Invalid packet')
+        def within(n,limit):
+            return type(n)==int and 0<=n<=limit
+        wave=f['wave']
+        if not (isinstance(wave,list) and 1<=len(wave)<=100 and
+                all(type(v)==int and -8388608<=v<8388608 for v in wave) and
+                within(f['seq'],4294967295) and f['seq']>=len(wave) and
+                within(f['bpm'],65535) and within(f['rr'],65535)):
+            return send(400,'Invalid samples')
+        if stream and (stream[-1][1]!=key or stream[-1][2]['seq']>=f['seq']):
+            return send(409,'Another stream is active. Stop it and wait three seconds.')
+        srv.streams[name]=[(t,k,v) for t,k,v in stream or [] if now-t<3][-15:]+[(now,key,f)]
+        if not stream:
+            def expire():
+                with srv.stream_lock:
+                    items=srv.streams.get(name)
+                    if not items:return
+                    remaining=3-(time.monotonic()-items[-1][0])
+                    if remaining<=0:srv.streams.pop(name,None)
+                    else:threading.Timer(remaining,expire).start()
+            timer=threading.Timer(3,expire)
+            timer.daemon=True
+            timer.start()
+    return send(200,'Accepted')

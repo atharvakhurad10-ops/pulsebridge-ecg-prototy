@@ -7,6 +7,7 @@ services:
     environment:
       STUDIO_DOMAIN: ${STUDIO_DOMAIN:?Set your domain}
     volumes:
+      - ./polar.html:/app/polar.html:ro
       - ./serve.py:/app/serve.py:ro
       - ./accounts.py:/app/accounts.py:ro
       - ./PulseBridge-Studio.html:/app/PulseBridge-Studio.html:ro

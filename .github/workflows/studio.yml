@@ -37,6 +37,7 @@ jobs:
           name: PulseBridge-Studio
           path: |
             studio/PulseBridge-Studio.html
+            studio/polar.html
             studio/serve.py
             studio/accounts.py
             studio/compose.yaml

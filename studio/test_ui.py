@@ -92,6 +92,34 @@ with sync_playwright() as pw:
         loc('#source').click()
         loc('#mode').select_option('demo')
         loc('#apply').click()
+    loc('#wearable').click()
+    expect(loc('#status')).to_have_text('Waiting for a source')
+    p.evaluate("""()=>{
+      const channel=()=>({startNotifications:async()=>{},writeValueWithResponse:async a=>{window.command=Array.from(a)}});
+      const channels={81:channel(),82:channel(),hr:channel()};
+      const device=new EventTarget();
+      const service={getCharacteristic:async key=>channels[key.startsWith('fb')?key.slice(6,8):'hr']};
+      device.gatt={connected:true,disconnect(){},connect:async()=>({getPrimaryService:async()=>service})};
+      Object.defineProperty(navigator,'bluetooth',{value:{requestDevice:async()=>device}});
+      window.send=(key,bytes)=>channels[key].oncharacteristicvaluechanged({target:{value:new DataView(new Uint8Array(bytes).buffer)}});
+      window.drop=()=>device.dispatchEvent(new Event('gattserverdisconnected'))
+    }""")
+    loc('#connect').click()
+    p.wait_for_function('window.command !== undefined')
+    assert p.evaluate('command')==[2,0,0,1,130,0,1,1,14,0]
+    p.evaluate('send(82,[0,1,0,0,0,0,0,0,0,0,255,255,255,32,0,0])')
+    assert p.evaluate('values')==[-1,32]
+    expect(loc('#bpm')).to_have_text('—')
+    p.evaluate('send("hr",[16,60,0,4])')
+    p.evaluate('send(82,[0,2,0,0,0,0,0,0,0,0,128,0,0])')
+    expect(loc('#bpm')).to_have_text('60')
+    expect(loc('#rr')).to_have_text('1000')
+    expect(loc('#seq')).to_have_text('3')
+    encoded=p.evaluate('Array.from(encode({seq:3,bpm:60,rr:1000,wave:[-1,32,128]}))')
+    assert len(encoded)==21 and sum(encoded)%256==0 and encoded[11:14]==[255]*3
+    expect(loc('#seq')).to_have_text('—',timeout=5000)
+    p.evaluate('drop()')
+    expect(loc('#status')).to_have_text('H10 disconnected')
     p.goto(Path('PulseBridge-Studio.html').resolve().as_uri())
     expect(loc('#v0')).to_have_text('60.0')
     loc('#source').click()

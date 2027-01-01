@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polar H10 · PulseBridge</title>
+<style>
+*{box-sizing:border-box}body{background:#071a20;color:#e0f4f1;margin:auto;max-width:1040px;padding:4vw;font:16px/1.5 system-ui}a,small{color:#8ddacc}header,section,.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center}header{justify-content:space-between}h1{font-size:clamp(25px,5vw,44px);letter-spacing:-1px;margin:24px 0 8px}article,figure{margin:12px 0;padding:18px;border:1px solid #24444b;border-radius:16px;background:#0e282e}article{flex:1;min-width:126px}strong{display:block;font-size:clamp(23px,4vw,38px);font-variant-numeric:tabular-nums}button{font:inherit;padding:10px 14px;border-radius:10px;background:#173f47;color:white;border:1px solid #36636a;cursor:pointer}button:first-child{background:#72ebc6;color:#052723;font-weight:650}button:disabled{opacity:.5;cursor:default}canvas{width:100%;height:245px;display:block;margin-top:12px}p,summary,figcaption{color:#b0cbcc}#status,#display{color:#82edcb}#warn{color:#ffd79a}summary{cursor:pointer}label{display:block;margin:14px 0}input{accent-color:#5ddfb8}section{gap:8px}details{margin-top:20px}figure{padding:12px}#display:empty,#warn:empty{display:none}
+</style></head><body>
+<header><b>PulseBridge / Studio</b><a href="/">Return to Studio</a></header>
+<h1>Polar H10 monitor</h1>
+<p>Wearable data only · No synthetic fallback · For engineering observation only</p>
+<div class="controls"><button id="connect">Connect H10</button><button id="watch">Watch paired account</button><button disabled id="stop">Stop</button></div>
+<label><input id="share" type="checkbox"> Relay to my signed-in Studio account for another screen</label>
+<small id="account">Checking profile…</small>
+<p id="status" role="status">Waiting for a source</p><p id="warn" role="alert"></p>
+<section><article>Heart rate<strong id="bpm">—</strong><small>BPM</small></article><article>Latest RR<strong id="rr">—</strong><small>ms</small></article><article>Sample<strong id="seq">—</strong><small>Session count</small></article></section>
+<figure><figcaption>ECG · 130 Hz · 5 seconds · <span id="scale">microvolts</span></figcaption><canvas id="trace" aria-label="Latest five seconds of Polar ECG"></canvas></figure>
+<div class="controls"><button id="serial">Link ESP32 display</button><button id="unlink" disabled>Unlink</button></div>
+<p id="display"></p>
+<details><summary>How the connections work</summary>
+<p>Choose your Polar H10 in a Bluetooth-enabled Chrome browser. Keep this tab foregrounded. BPM and RR come from separate heart rate notifications and can update independently of ECG. Missing values appear as dashes. Data clears when the stream stops.</p>
+<p>Direct mode keeps data here. For phone to laptop viewing, sign into the same private HTTPS Studio server on both devices. Enable relay before connecting on your phone. Choose Watch on the laptop. The server buffers packets in memory for up to three seconds. All signed-in sessions of that account can view them. Use a private account.</p>
+<p>For TFT output only select an ESP32 running PolarRelay connected to PolarTFT. The sample count helps compare screens. No display acknowledgement is available. Neither the sensor module nor the simulator firmware is used.</p></details>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),say=(id,msg)=>$(id).textContent=msg;
+const uuid=x=>'fb005c'+x+'-02e7-f387-1cad-8acd2d8df0c8';
+function ecg(v){
+ if(v.byteLength<13||v.getUint8(0)!==0||v.getUint8(9)!==0||(v.byteLength-10)%3||v.byteLength>310)throw Error('Unsupported ECG packet');
+ const wave=[];
+ for(let i=10;i<v.byteLength;i+=3)wave.push(v.getUint16(i,true)+(v.getInt8(i+2)<<16));
+ return {wave,stamp:v.getBigUint64(1,true)}
+}
+function heart(v){
+ const flags=v.getUint8(0),wide=flags&1;
+ let i=wide?3:2,bpm=wide?v.getUint16(1,true):v.getUint8(1),rr=0;
+ if(flags&8)i+=2;
+ if(i>v.byteLength||((flags&16)&&((v.byteLength-i)%2||i===v.byteLength)))throw Error('Invalid HR packet');
+ if((flags&6)===4)return {bpm:0,rr:0};
+ if(flags&16)while(i<v.byteLength){rr=Math.round(v.getUint16(i,true)*1000/1024);i+=2}
+ return {bpm,rr}
+}
+function encode(f){
+ const a=new Uint8Array(12+3*f.wave.length),v=new DataView(a.buffer);
+ a.set([165,72,f.wave.length]);v.setUint32(3,f.seq,true);v.setUint16(7,f.bpm,true);v.setUint16(9,f.rr,true);
+ f.wave.forEach((x,j)=>{const i=11+3*j;a[i]=x;a[i+1]=x>>8;a[i+2]=x>>16});
+ a[a.length-1]=-a.reduce((n,x)=>n+x,0);return a
+}
+let user='',session=null,values=[],last=0,received=0,port,reader,writer;
+function plot(){
+ const c=$('trace'),w=c.width=Math.round(c.clientWidth*2),h=c.height=490,g=c.getContext('2d');
+ g.strokeStyle='#21454b';g.beginPath();
+ for(let i=0;i<=25;i++){g.moveTo(i*w/25,0);g.lineTo(i*w/25,h)}
+ for(let i=0;i<=8;i++){g.moveTo(0,i*h/8);g.lineTo(w,i*h/8)}g.stroke();
+ const scale=Math.max(500,...values.map(Math.abs));say('scale','±'+scale+' µV');
+ g.strokeStyle='#65efbb';g.lineWidth=3;g.beginPath();
+ values.forEach((x,i)=>g.lineTo((650-values.length+i)*w/650,h/2-x*(h/2-5)/scale));g.stroke()
+}
+function blank(){values=[];received=0;['bpm','rr','seq'].forEach(k=>say(k,'—'));plot()}
+function render(f){
+ if(last && f.seq!==last+f.wave.length)values=[];
+ last=f.seq;received=Date.now();values=values.concat(f.wave).slice(-650);
+ for(const k of ['bpm','rr','seq'])say(k,f[k]||'—');
+ plot();say('status',session.local?'H10 connected · '+(session.share?'Relaying':'Browser only'):'Receiving from paired account');
+ if(writer && writer.desiredSize>0)writer.write(encode(f)).catch(()=>say('display','USB write failed. Unlink and retry.'))
+}
+async function api(op,payload={}){
+ const res=await fetch('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:user,...payload}),signal:AbortSignal.timeout(3000)});
+ const data=await res.json();if(!res.ok)throw Error(data.message||'Relay unavailable');return data
+}
+function controls(){
+ $('stop').disabled=!session;$('connect').disabled=!!session;
+ $('watch').disabled=$('share').disabled=!!session||!user
+}
+controls();plot();addEventListener('resize',plot);
+api('session').then(d=>{user=d.name;say('account','Profile · '+user);controls()}).catch(()=>say('account','Direct mode available. Sign in at Studio to relay.'));
+async function stop(reason='Stopped'){
+ const s=session;if(!s)return;
+ session=null;last=0;blank();say('status',reason);
+ if(s.timer)clearTimeout(s.timer);
+ if(s.share)api('end').catch(()=>{});
+ if(s.device){
+  s.device.removeEventListener('gattserverdisconnected',s.lost);
+  if(s.cp && s.device.gatt.connected)try{await Promise.race([s.cp.writeValueWithResponse(Uint8Array.of(3,0)),new Promise(r=>setTimeout(r,500))])}catch{}
+  s.device.gatt.disconnect()
+ }
+ controls()
+}
+$('stop').onclick=()=>stop();
+addEventListener('pagehide',()=>{if(session?.device)session.device.gatt.disconnect();stop();unlink()});
+setInterval(()=>{if(received && Date.now()-received>=3000){blank();say('status','Data stale · waiting for new packets')}},250);
+$('watch').onclick=async()=>{
+ const s=session={local:false};controls();say('status','Waiting for paired H10…');say('warn','');
+ while(session===s){
+  try{
+   const data=await api('watch');if(session!==s)return;
+   if(!data.packets.length){last=0;blank();say('status','Waiting for paired H10…')}
+   for(const f of data.packets)if(f.seq>last)render(f)
+  }catch(e){if(session===s)stop(e.message);return}
+  await new Promise(r=>setTimeout(r,250))
+ }
+};
+$('connect').onclick=async()=>{
+ if(!navigator.bluetooth)return say('status','Use Bluetooth-enabled Chrome on localhost or HTTPS.');
+ const s=session={local:true,share:$('share').checked,seq:0,hr:{},hrAt:0};
+ controls();say('status','Choose your Polar H10…');say('warn','');
+ try{
+  s.device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'Polar H10'}],optionalServices:[uuid('80'),'heart_rate']});
+  if(session!==s)return;
+  s.lost=()=>{if(session===s)stop('H10 disconnected')};
+  s.device.addEventListener('gattserverdisconnected',s.lost);
+  const server=await s.device.gatt.connect();
+  if(session!==s){server.disconnect();return}
+  const pmd=await server.getPrimaryService(uuid('80'));
+  const cp=s.cp=await pmd.getCharacteristic(uuid('81')),data=await pmd.getCharacteristic(uuid('82'));
+  try{
+   const hr=await (await server.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
+   hr.oncharacteristicvaluechanged=e=>{try{s.hr=heart(e.target.value);s.hrAt=Date.now()}catch{s.hrAt=0}};
+   await hr.startNotifications()
+  }catch{say('warn','Heart rate service unavailable. ECG only.')}
+  cp.oncharacteristicvaluechanged=e=>{
+   const v=e.target.value;
+   if(session===s&&v.byteLength>=4&&v.getUint8(0)===240&&v.getUint8(1)===2&&v.getUint8(2)===0&&v.getUint8(3)!==0)
+    stop('H10 declined ECG streaming. Close other sensor apps and retry.')
+  };
+  data.oncharacteristicvaluechanged=e=>{
+   if(session!==s)return;
+   try{
+    const {wave,stamp}=ecg(e.target.value);
+    if(s.stamp!==undefined){
+     if(stamp<=s.stamp)return;
+     if(Math.abs(Number(stamp-s.stamp)/1e9*130-wave.length)>3){values=[];say('warn','Sample gap detected. Trace restarted.')}
+    }
+    s.stamp=stamp;s.seq+=wave.length;
+    const hr=Date.now()-s.hrAt<3000?s.hr:{};
+    const packet={wave,seq:s.seq,bpm:hr.bpm||0,rr:hr.rr||0};
+    render(packet);
+    if(s.share){
+     if(s.busy){say('warn','Slow relay. A packet was skipped.');return}
+     s.busy=true;api('publish',{packet}).catch(e=>{if(session===s){s.share=false;say('warn','Relay stopped · '+e.message)}}).finally(()=>s.busy=false)
+    }
+   }catch(e){stop(e.message)}
+  };
+  await cp.startNotifications();await data.startNotifications();
+  if(session!==s)return;
+  say('status','Waiting for ECG packets…');
+  await cp.writeValueWithResponse(Uint8Array.of(2,0,0,1,130,0,1,1,14,0));
+  s.timer=setTimeout(()=>{if(session===s&&!s.seq)stop('No ECG packets. Check Bluetooth and reconnect.')},10000)
+ }catch(e){if(session===s)stop('Connection ended · '+e.message)}
+};
+async function unlink(){
+ const r=reader,w=writer,p=port;reader=writer=port=null;
+ if(r){try{await r.cancel()}catch{}try{r.releaseLock()}catch{}}
+ if(w){try{await w.close()}catch{}try{w.releaseLock()}catch{}}
+ if(p)try{await p.close()}catch{}
+ $('serial').disabled=false;$('unlink').disabled=true;say('display','Display unlinked')
+}
+$('unlink').onclick=unlink;
+$('serial').onclick=async()=>{
+ if(!navigator.serial)return say('display','Use desktop Chrome with USB serial support.');
+ $('serial').disabled=true;
+ try{
+  port=await navigator.serial.requestPort();await port.open({baudRate:115200});
+  reader=port.readable.getReader();say('display','Checking PolarRelay firmware…');
+  let buf='';const decoder=new TextDecoder(),timeout=setTimeout(()=>reader?.cancel().catch(()=>{}),6500);
+  try{
+   while(!buf.includes('PB-H10-DISPLAY-1')){
+    const {value,done}=await reader.read();if(done)throw Error('No PolarRelay signature. No samples sent.');
+    buf=(buf+decoder.decode(value)).slice(-1024)
+   }
+  }finally{clearTimeout(timeout)}
+  reader.releaseLock();reader=null;writer=port.writable.getWriter();$('unlink').disabled=false;
+  say('display','ESP32 linked · Compare sample numbers on the TFT')
+ }catch(e){await unlink();say('display',e.message)}
+};
+</script></body></html>

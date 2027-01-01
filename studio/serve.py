@@ -78,6 +78,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host")==self.server.host
 
     def do_GET(self):
+        if self.allowed() and self.path=="/polar":
+            return self.reply(200,(ROOT/"polar.html").read_bytes(),"text/html; charset=utf-8")
         if self.allowed() and self.path in ("/","/index.html"):
             body=(ROOT/"PulseBridge-Studio.html").read_bytes()
             body=body.replace(b'data-bridge="no"', b'data-bridge="no" data-accounts="yes"' if self.server.hosted else b'data-bridge="yes" data-accounts="yes"',1)
@@ -86,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404,{})
 
     def do_POST(self):
-        if self.allowed() and self.path in ("/api/login","/api/register","/api/session","/api/sync","/api/logout"):
+        if self.allowed() and self.path in ("/api/login","/api/register","/api/session","/api/sync","/api/logout","/api/publish","/api/watch","/api/end"):
             try:
                 return accounts.handle(self,self.path[5:])
             except (sqlite3.Error,ValueError,RecursionError):
@@ -126,6 +128,8 @@ def start(port=0,db=None,domain=None):
     srv.db=db
     srv.guard=threading.Lock()
     srv.attempts=[]
+    srv.streams={}
+    srv.stream_lock=threading.Lock()
     srv.hosted=bool(domain)
     srv.paired=None
     srv.host="127.0.0.1:"+str(srv.server_port)

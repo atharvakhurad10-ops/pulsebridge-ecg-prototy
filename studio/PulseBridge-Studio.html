@@ -26,7 +26,7 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);paddi
 @media print{aside,header,button,dialog,#notice,.top,#monitor,#analysis,#library,#journal,#network{display:none!important}html,html.dark{--fg:#102f32;--card:white;--bg:white;--sub:#394d52;--line:#ccd9d6;--green:#00644e;color-scheme:light}main{margin:0;padding:0}.report article{break-inside:avoid}.report{margin:0}.report canvas{height:145px}body{print-color-adjust:exact}}
 .score{display:grid;grid-template-columns:105px 1fr 46px;align-items:center;font-size:13px;margin:.4rem 0}.score progress{width:100%;accent-color:var(--green);height:10px}.score b{text-align:right}#profile{max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#account input{width:100%}#account[open]{max-width:min(420px,94vw)}#syncStatus{color:var(--amber);overflow-wrap:anywhere}</style></head><body>
 <aside><div class="brand"><svg viewBox="0 0 32 32"><path d="M1 16H8L12 6L18 26L22 12L25 16H31" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linejoin="round"/></svg>PulseBridge</div><nav id="nav" aria-label="Workspace"></nav><div class="foot"><div class="cap">Studio · 01</div>Engineering simulator<br>Educational use only</div></aside>
-<main><header class="bar"><div class="flex"><span class="pill" id="badge">● Browser simulation</span><small id="state">Synthetic only</small></div><div class="flex compact"><button id="profile" hidden>Sign in</button><button id="theme">Dark mode</button><button id="source">Change source</button></div></header><div id="syncStatus" role="status"></div>
+<main><header class="bar"><div class="flex"><span class="pill" id="badge">● Browser simulation</span><small id="state">Synthetic only</small></div><div class="flex compact"><button id="wearable" hidden>Polar H10</button><button id="profile" hidden>Sign in</button><button id="theme">Dark mode</button><button id="source">Change source</button></div></header><div id="syncStatus" role="status"></div>
 <div class="bar top"><div><h1 id="title">Signal monitor</h1><p id="desc">Generated ECG · No sensor input</p></div><div class="flex"><button id="save" class="primary">Save snapshot</button><button id="reportBtn">View report</button></div></div>
 <section id="monitor">
 <div class="grid" id="tiles"></div>
@@ -388,6 +388,7 @@ $('logout').onclick=()=>changeProfile('logout');
 window.addEventListener('beforeunload',e=>{if(saving||problem){e.preventDefault();e.returnValue=''}});
 runDemo();go('monitor');
 if(document.documentElement.dataset.accounts==='yes'){
+ $('wearable').hidden=false;$('wearable').onclick=()=>location.assign('/polar');
  $('save').disabled=true;$('entry').querySelector('button').disabled=true;
  accountRequest('session').then(showProfile).catch(e=>{
   if(e.status===401)showProfile(null);else text('syncStatus','Profile service unavailable. Guest mode only.')
