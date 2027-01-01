@@ -1,4 +1,6 @@
-# ECG hardware wiring
+# Legacy ECG hardware wiring
+
+> This shared-ground reference is separate from the isolated UART bench concept. Do not combine the wiring plans. Studio requires no sensor or body connection. Keep electrodes disconnected. Neither design is verified for human use.
 
 This guide documents the connections used by the project firmware: an AD8232 single-lead ECG module, an ESP32 Dev Module, an Arduino Uno, and a 2.4-inch MCUFRIEND_kbv TFT shield.
 
