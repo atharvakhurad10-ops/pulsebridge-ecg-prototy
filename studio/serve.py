@@ -2,6 +2,7 @@
 import argparse
 import http.client
 import ipaddress
+import io
 import json
 import accounts
 import bench_wifi
@@ -91,6 +92,24 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404,{})
 
     def do_POST(self):
+        # Read small requests before dispatch so an early 403 cannot reset a
+        # Windows client connection with unread bytes still in the socket.
+        try:
+            size=int(self.headers.get("Content-Length","0"))
+        except ValueError:
+            return self.reply(400,{})
+        if not 0<size<=4096:
+            return self.dispatch_post()
+        stream=self.rfile
+        try:
+            body=stream.read(size)
+            if len(body)!=size:return self.reply(400,{})
+            self.rfile=io.BytesIO(body)
+            return self.dispatch_post()
+        finally:
+            self.rfile=stream
+
+    def dispatch_post(self):
         if self.allowed() and self.path in ("/api/login","/api/register","/api/session","/api/sync","/api/logout","/api/publish","/api/watch","/api/end"):
             try:
                 return accounts.handle(self,self.path[5:])
