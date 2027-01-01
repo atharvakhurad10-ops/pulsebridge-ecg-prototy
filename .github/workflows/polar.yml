@@ -1,0 +1,29 @@
+name: Polar display firmware
+on:
+  push:
+    paths: ['hardware/polar/**', '.github/workflows/polar.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@v2
+      - run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+          arduino-cli lib install "Adafruit GFX Library" MCUFRIEND_kbv
+          arduino-cli compile -b arduino:avr:uno --output-dir build/uno hardware/polar/PolarTFT
+          arduino-cli core install esp32:esp32@3.2.1 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli compile -b esp32:esp32:esp32 --output-dir build/esp hardware/polar/PolarRelay
+      - uses: actions/upload-artifact@v4
+        with:
+          name: H10-Display
+          path: |
+            build/uno/PolarTFT.ino.hex
+            build/esp/*.bin
