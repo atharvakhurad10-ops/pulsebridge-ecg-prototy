@@ -4,7 +4,7 @@ PulseBridge is an educational ECG monitoring prototype built around an ESP32, an
 
 ## PulseBridge Studio
 
-**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53166128454/artifacts/18412187165) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
+**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53167295251/artifacts/18412162650) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
 
 | Mode | How to open | What works |
 | --- | --- | --- |
@@ -19,6 +19,12 @@ PulseBridge is an educational ECG monitoring prototype built around an ESP32, an
 3. Save two different snapshots and open **Recordings**. Compare frame averages, open a report, choose **Print / Save PDF**, or export CSV for metric rows and JSON for a full snapshot. Browser snapshots contain up to 120 metric frames and up to three seconds of waveform. CSV is not a raw ECG export. A report freezes the selected data while monitoring continues.
 4. Guest work stays in browser storage. In laptop or hosted mode use **Sign in → Create account** for a separate workspace on that server. A local laptop account and a hosted account are separate. Move recordings with JSON export and import. Notes stay out of reports. Use fictional data only. The database and guest records are unencrypted at rest.
 5. Wait for **Saved to profile** before closing. Sessions last eight hours. If two tabs conflict, export unsaved snapshots and copy pending notes before reloading. Each profile supports up to 50 snapshots and 1,000 notes subject to the 4 MB request limit. On Windows back up the database in `%LOCALAPPDATA%\PulseBridge` with Studio stopped. Sign out on shared computers.
+
+### Replay a recorded ECG locally
+
+Open **Recordings → Replay ECG file**. Try **Synthetic example → Play** first. For a de-identified recording, choose a CSV or text file with one numeric amplitude per line and an optional first line of `value`. Enter the sample rate from the recording metadata, then choose **Load → Play**. The file must have a uniform integer sample rate of 1–2,000 Hz, 2–500,000 samples and at most 4 MB. Timestamp columns, multiple channels and missing samples are rejected. Use the slider to seek. The five-second trace scales vertically to the visible samples.
+
+Playback stays in the browser. Closing the dialog clears the loaded samples. The simulator continues separately. Its values and classifier results do not describe your file. Playback does not send data to boards, save it to profiles or support live sensor input.
 
 ### When ready for a bench test
 
@@ -46,7 +52,7 @@ Use Docker Compose with a server and a domain pointing to it. Reserve ports 80 a
 
 ### Tests
 
-Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53166128454/artifacts/18412591872) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
+Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53167295251/artifacts/18412058950) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
 
 ## Wireless simulator with no sensor input
 
