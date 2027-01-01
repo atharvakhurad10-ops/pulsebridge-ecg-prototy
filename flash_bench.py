@@ -4,8 +4,8 @@ import hashlib, subprocess, sys, tempfile, time, webbrowser, zipfile
 from flash_prebuilt import ports, reject_uno, tool, probe
 from flash_uno import uploader
 
-DIGEST = "3d21c15c48958e45d4537c44282571a7b8af99aa2390507b61f823caa7188c4c"
-URL = "https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53156314753/artifacts/18409075758"
+DIGEST = "9cf3babe9409007d36010eadf7d0eb2a1792fb2dfebd4cd6905070940681f5d6"
+URL = "https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53161720548/artifacts/18411225097"
 ESP = [("0x1000","BenchESP.ino.bootloader.bin"),("0x8000","BenchESP.ino.partitions.bin"),
        ("0xe000","boot_app0.bin"),("0x10000","BenchESP.ino.bin")]
 
@@ -31,16 +31,23 @@ def package():
 def choose(board):
     detected=ports()
     print("Available ports",detected)
-    name=input(board+" COM port (Enter cancels): ").upper().strip()
-    if name not in detected or not name.startswith("COM") or not name[3:].isdigit():
-        raise SystemExit("Cancelled")
-    return name
+    while True:
+        name=input(board+" port (e.g. COM6 or 6, Enter cancels): ").strip().upper()
+        if not name:
+            raise SystemExit("Cancelled")
+        if name.isascii() and name.isdigit():
+            name="COM"+name
+        if name in detected and name.startswith("COM") and name[3:].isdigit():
+            print("Selected",name)
+            return name
+        print("Choose a listed port or press Enter to cancel.")
 
 
 def main():
     import io
     print("SIMULATOR ONLY. Disconnect all electrodes, sensor cable and battery.")
     print("Power off before changing wires. Disconnect ESP32 TX from D0 during upload.")
+    print("Wi-Fi setup upgrade: choose ESP32 only if your simulator TFT already works.")
     choice=input("Connect one board only. Type UNO or ESP32 to select it: ").upper().strip()
     if choice not in ["UNO","ESP32"]:return
     port=choose(choice)
@@ -75,3 +82,4 @@ if __name__=="__main__":
         main()
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
         raise SystemExit("Board operation failed. Close serial monitors and check the USB connection. " + str(exc))
+
