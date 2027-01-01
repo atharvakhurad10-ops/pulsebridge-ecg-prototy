@@ -1,1 +1,23 @@
-{"name":"pulsebridge-ecg","private":true,"version":"0.1.0","type":"module","scripts":{"dev":"vite --host 0.0.0.0","build":"tsc -b && vite build","preview":"vite preview --host 0.0.0.0"},"dependencies":{"vite":"latest","typescript":"latest","react":"^19.0.0","react-dom":"^19.0.0","lucide-react":"^0.468.0","recharts":"^2.15.0"},"devDependencies":{"@types/react":"^19.0.0","@types/react-dom":"^19.0.0"}}
+{
+  "name": "pulsebridge-ecg",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "vite": "8.4.5",
+    "typescript": "7.1.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "lucide-react": "0.468.0",
+    "recharts": "2.15.4"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0"
+  }
+}

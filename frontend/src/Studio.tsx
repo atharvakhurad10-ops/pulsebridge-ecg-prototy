@@ -63,7 +63,7 @@ export function WorkspaceDialog({workspace,info}:{workspace:ReturnType<typeof us
 function windowData(packets:Packet[],seconds:number){
   const latest=packets.at(-1);
   const rate=latest?.sample_rate_hz;
-  const rows:{index:number;filtered:number;raw:number|null;gap:boolean}[]=[];
+  const rows:{index:number;filtered:number;raw:number|null;packet:Packet;offset:number;gap:boolean}[]=[];
   if(!latest)return {rows,rate};
   const first=rate?latest.sequence-Math.round(seconds*rate)+1:latest.sequence-latest.samples.length+1;
   let last:number|undefined;
@@ -73,7 +73,7 @@ function windowData(packets:Packet[],seconds:number){
        p.lead_status!==latest.lead_status || (last!==undefined && p.sequence>=last))break;
     const start=p.sequence_start??p.sequence-p.samples.length+1;
     for(let i=p.samples.length-1;i>=0 && start+i>=first;i--){
-      rows.push({index:start+i,filtered:p.samples[i],raw:p.raw_samples?.[i]??null,gap:last!==undefined && last!==start+i+1});
+      rows.push({packet:p,offset:i,index:start+i,filtered:p.samples[i],raw:p.raw_samples?.[i]??null,gap:last!==undefined && last!==start+i+1});
       last=start+i;
     }
     if(!rate)break;
@@ -117,7 +117,7 @@ export function SignalStudio({info,compact}:{info:Props;compact:boolean}){
   const status=held?'Frozen snapshot':!p?'Standby':info.fresh?'Receiving':'Last capture';
   const save=()=>{
     const csv=['sample_index,time_seconds,filtered_adc,raw_adc,qrs,firmware_bpm,rr_ms,signal_quality_percent,lead_status',
-      ...rows.map(r=>[r.index,((r.index-first)/Number(rate)).toFixed(6),r.filtered,r.raw,'','','','',p?.lead_status==='connected'?'connected':'unknown'].join(','))];
+      ...rows.map(r=>[r.index,((r.index-first)/Number(rate)).toFixed(6),r.filtered,r.raw,r.packet.qrs_samples?.[r.offset]??'',r.packet.bpm??'',r.packet.rr_ms??'',r.packet.sqi??'',r.packet.lead_status??'unknown'].join(','))];
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([csv.join('\n')],{type:'text/csv'}));
     a.download=(p?.simulated?'simulated-':'')+'pulsebridge-window.csv';a.click();

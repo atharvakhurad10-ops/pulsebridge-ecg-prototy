@@ -1,5 +1,21 @@
 # PulseBridge ECG Prototype
 
+## Presentation and reproducible simulation
+
+Open **frontend/public/exhibit.html** directly in Edge or Chrome, even offline. It is a self-contained simulation. Select Full screen and Start presentation, then advance with Next. Select two waveform positions to measure elapsed time. The seven steps cover the system, waveform, filtering, timing, dropout, comparison and report. Print the report using Save as PDF. CSV contains all 6,000 positions, with blank measurements in the gap.
+
+For integration with the existing demo, run **Show-Demo.bat**, then select **Simulation lab**. Optional AI review uses only counts from the server's separate saved example B. No AI is needed for the standalone page. The browser generator uses a DC blocker, moving average and squared differences. Its reference rates come from the generator. These tests do not validate hardware, heart-rate detection or medical accuracy.
+
+### Rehearsal checks
+
+- In Signal lab choose 50 Hz interference. Switch smoothing from 1 to 10 samples. Compare the amplitude near 50 Hz. The single-sided Hann-window FFT uses the latest contiguous power-of-two block, up to 2,048 samples.
+- Select the 200 ms dropout. At 500 Hz, 100 out of 6,000 positions are missing. Expect 98.33% coverage and an interrupted trace.
+- Select flat input. Coverage remains 100% and all 60 blocks are constant. This illustrates why coverage and signal quality must be kept separate.
+- In Diagnostics run the simulation suite. Or run `node frontend/tests/simulation.cjs` from the repository root. Run `python -m unittest discover -s tests` in backend and `npm ci` followed by `npm run build` in frontend.
+- The dashboard history loads 50 packets per window. CSV and SVG exports there cover the displayed window. Packet BPM, RR and quality are repeated per sample for context. Receiver diagnostics show variation between packet means. The firmware supplies only endpoint timestamps to stored packets.
+
+Design references include [SciPy spectral analysis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.periodogram.html), [W3C pause controls](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html) and [MDN fullscreen](https://developer.mozilla.org/en-US/docs/Web/API/Element/requestFullscreen).
+
 PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
 
 ## Match the TFT and dashboard

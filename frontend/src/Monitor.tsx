@@ -4,7 +4,7 @@ import type { Packet } from './App';
 import './monitor.css';
 
 type Locale='en'|'hi'|'mr';
-export type Receiver={hardware?:string; recording?:boolean; discovery?:boolean; mode?:string; assistant?:string; esp32_tcp_listener?:string};
+export type Receiver={ws_drops?:number;hardware?:string; recording?:boolean; discovery?:boolean; mode?:string; assistant?:string; esp32_tcp_listener?:string};
 export function greetingAt(hour:number,language:Locale){
   const period=hour<5||hour>=21?3:hour<12?0:hour<17?1:2;
   return {en:['Good morning','Good afternoon','Good evening','Good night'],
@@ -48,10 +48,23 @@ export function Bedside({live,rows,rx,online,locale,ask,now}:{live:Packet|null;r
     ['RR interval',p?.rr_ms?.toFixed(1),'ms',Timer,'#9fc5ff','rr_ms'],
     ['Signal quality',p?.sqi?.toFixed(0),'%',Radio,'#f7cc84','sqi']
   ] as const;
+  const clocks=live?rows.flatMap(r=>{
+    if(r.device_micros_first==null||r.device_micros_last==null||r.samples.length<2)return [];
+    const dt=(r.device_micros_last-r.device_micros_first)>>>0;
+    return dt?[dt/(r.samples.length-1)]:[];
+  }):[];
+  const mean=clocks.reduce((s,n)=>s+n,0)/clocks.length;
+  const spread=Math.sqrt(clocks.reduce((s,n)=>s+(n-mean)**2,0)/clocks.length);
   const age=last?Math.max(0,Math.floor((now-Date.parse(last.timestamp))/1000)):0;
   return <section className="ward" aria-label="Device measurements">
     <div className="ward-meta"><span className={demo?'mock':live?'ok':''}><Activity size={15}/>{state}</span>
       <span>{last?'Sample #'+last.sequence+' · '+(demo?'Example recording':age+'s ago'):'No measurement received'} · Single lead</span></div>
+    <details style={{padding:'10px 0'}}><summary>Receiver diagnostics · {online?'WebSocket connected':'offline'}</summary>
+      <p>Server queue drops since launch · {rx.ws_drops??'—'} · across all clients</p>
+      <p>Device clock estimate · {mean?(1e6/mean).toFixed(2)+' Hz':'unavailable'} · target 500 Hz</p>
+      <p>Variation of packet mean intervals · {clocks.length>1?spread.toFixed(2)+' µs':'unavailable'} · {clocks.length} recent packets</p>
+      <p>Only packet endpoints are stored. Individual sample jitter cannot be inferred.</p>
+    </details>
     <div className="ward-stats">{stats.map(([label,value,unit,Icon,color,key],i)=>{
       const recent=p?rows.slice(-50):[];
       const values=recent.flatMap(r=>r[key]==null?[]:[r[key] as number]);

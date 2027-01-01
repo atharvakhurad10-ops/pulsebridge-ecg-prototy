@@ -111,6 +111,7 @@ def bpm_guidance(bpm: float | None, lead_status: str | None, age_seconds: float 
 
 class Hub:
     def __init__(self) -> None:
+        self.dropped = 0
         self.outboxes: dict[WebSocket, asyncio.Queue] = {}
         self.clients: dict[str, set[WebSocket]] = {}
         self.pending: dict[WebSocket, asyncio.Task] = {}
@@ -152,6 +153,7 @@ class Hub:
                 continue
             if queue.full():
                 queue.get_nowait()
+                self.dropped += 1
             queue.put_nowait(payload)
 
 
@@ -386,7 +388,7 @@ def health() -> dict:
     except sqlite3.Error:
         db = "unavailable"
     snapshot = fresh_display()
-    return {"display_sample": snapshot["sequence"] if snapshot else None, "mode": "demo" if os.getenv("PULSEBRIDGE_DEMO")=="1" else "device", "api": "available", "database": db, "hardware": "connected" if active_device_connections.get(DEVICE_ID) else "waiting", "discovery": bool(getattr(app.state, "pairing_key", None)), "recording": bool(active_device_sessions.get(DEVICE_ID)), "esp32_tcp_listener": "enabled" if TCP_ENABLED else "disabled", "device_id": DEVICE_ID, "ai": "configured" if provider_is_configured() else "disabled"}
+    return {"ws_drops": hub.dropped, "display_sample": snapshot["sequence"] if snapshot else None, "mode": "demo" if os.getenv("PULSEBRIDGE_DEMO")=="1" else "device", "api": "available", "database": db, "hardware": "connected" if active_device_connections.get(DEVICE_ID) else "waiting", "discovery": bool(getattr(app.state, "pairing_key", None)), "recording": bool(active_device_sessions.get(DEVICE_ID)), "esp32_tcp_listener": "enabled" if TCP_ENABLED else "disabled", "device_id": DEVICE_ID, "ai": "configured" if provider_is_configured() else "disabled"}
 
 
 @app.get("/api/v1/assistant-status")
