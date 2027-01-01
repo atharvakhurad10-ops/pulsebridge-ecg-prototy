@@ -4,7 +4,7 @@ PulseBridge is an educational ECG monitoring prototype built around an ESP32, an
 
 ## PulseBridge Studio
 
-**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53193916874/artifacts/18424020071) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
+**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53194429514/artifacts/18422613129) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
 
 | Mode | How to open | What works |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Use **Open-Polar.bat** on Windows with Python 3.11+ or run `python studio/serve.
 
 ### Try it without hardware
 
-1. Start in **Signal monitor**. Freeze the trace and select two peaks to measure elapsed time. Numerical tiles keep updating. Choose **Use example** then **Compare**. Change one number to see a mismatch.
+1. Start in **Signal monitor**. Freeze the trace and select two peaks to measure elapsed time. Freeze holds the waveform, numerical tiles and snapshot at the same sample. Resume returns to the newest available frame. Choose **Use example** then **Compare**. Change one number to see a mismatch.
 2. Choose **Change source** and try noise, clipping, flat signal, drift and interference. Inspect the local classifier in **Signal analysis**.
 3. Save two different snapshots and open **Recordings**. Compare frame averages, open a report, choose **Print / Save PDF**, or export CSV for metric rows and JSON for a full snapshot. Browser snapshots contain up to 120 metric frames and up to three seconds of waveform. CSV is not a raw ECG export. A report freezes the selected data while monitoring continues.
 4. Guest work stays in browser storage. In laptop or hosted mode use **Sign in → Create account** for a separate workspace on that server. A local laptop account and a hosted account are separate. Move recordings with JSON export and import. Notes stay out of reports. Use fictional data only. The database and guest records are unencrypted at rest.
@@ -54,7 +54,9 @@ Direct mode can interrupt internet access. With multiple Wi-Fi adapters, or if W
 
 Start the laptop mode and keep its console open. On the same private network as the simulator choose **Change source**, **PB-Bench**, then enter the board's numeric IPv4 address. Direct mode uses 192.168.4.1. With shared Wi-Fi use the address shown during network setup. Keep the laptop connected to the same hotspot as the ESP32. The bridge verifies the simulator page marker and expected test sequence, not the physical board's identity. Local HTTP is unencrypted. Do not expose the bridge or ESP32 to the internet.
 
-Enter the TFT sample number, BPM, RR and quality from one frame in **TFT comparison**. Missing frames remain unavailable. The TFT does not acknowledge what it drew. Compare the same sample ID, not refresh times. Compare at each of the three rates, then check that readings disappear after two seconds without a new frame. Record physical results separately from software checks.
+The local start page leaves the tiles blank until you connect or choose **Browser demo**. Once paired, the **TFT frame** panel follows the latest Wi-Fi frame. Its 300-column preview uses the same five-sample envelopes and vertical scaling as the Uno. The preview assumes uninterrupted drawing starting from sample one. The TFT sweep position can differ if the Uno started later or missed data.
+
+Type the number next to **METRIC SAMPLE** into **Sample #** and choose **Show frame**. Studio holds the matching waveform, metrics and report from its last 120 received frames. Choose **Latest** to resume. A missing number stays unavailable. Restart or connection timeout clears the buffer. Enter the TFT sample number, BPM, RR and quality from one frame in **TFT comparison**. Missing frames remain unavailable. The TFT does not acknowledge what it drew. Compare the same sample ID, not refresh times. Compare at each of the three rates, then check that readings disappear after two seconds without a new frame. Record physical results separately from software checks.
 
 ### Model scope
 
@@ -74,7 +76,7 @@ Use Docker Compose with a server and a domain pointing to it. Reserve ports 80 a
 
 ### Tests
 
-Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53193916874/artifacts/18423975204) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
+Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53194429514/artifacts/18422818047) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
 
 ## Wireless simulator with no sensor input
 
