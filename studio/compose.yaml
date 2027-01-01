@@ -1,0 +1,18 @@
+services:
+  dashboard:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      STUDIO_DOMAIN: ${STUDIO_DOMAIN:?Set your domain}
+      STUDIO_HASH: ${STUDIO_HASH:?Set a bcrypt password hash}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./PulseBridge-Studio.html:/srv/index.html:ro
+      - certs:/data
+      - config:/config
+volumes:
+  certs:
+  config:

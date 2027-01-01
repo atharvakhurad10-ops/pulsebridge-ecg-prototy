@@ -108,7 +108,7 @@ const $=id=>document.getElementById(id),text=(id,s)=>$(id).textContent=s;
 const bridge=document.documentElement.dataset.bridge==='yes',pages=['monitor','analysis','library','journal','network','report'],titles=['Signal monitor','Signal analysis','Recordings','Wellness log','Connections','Snapshot report'];
 const paths=['M2 12h5l3-8 4 16 3-8h5','M4 20V9m8 11V4m8 16v-7','M3 5h18v14H3z M7 9h10M7 14h6','M5 3h14v18H5z M3 7h4M3 12h4M3 17h4M10 8h5M10 13h5','M2 8Q12 0 22 8M5 12Q12 6 19 12M8 16Q12 12 16 16M12 20h.1','M5 2h9l5 5v15H5z M14 2v6h5M8 12h8M8 16h8'];
 const svg=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
-let page='monitor',mode='demo',kind='clean',frames=[],wave=[],paused=null,marks=[],saved=[],journal=[],current=null,source='Browser',ip='',lastAt=0,lag=0,version=0,started=0,timer,notification,stale=false;
+let page='monitor',mode='demo',kind='clean',frames=[],wave=[],paused=null,marks=[],saved=[],journal=[],current=null,source='Browser',ip='',lastAt=0,lag=0,version=0,started=0,timer,notification,stale=false,blockedSeq=null;
 const now=()=>performance.now(),date=t=>new Date(t).toLocaleString(),snapshot=()=>({format:'pb-studio-1',date:Date.now(),source,wave:wave.slice(),frames:frames.slice()});
 function toast(s){text('notice',s);clearTimeout(notification);notification=setTimeout(()=>text('notice',''),4000)}
 function persist(key,data){try{localStorage.setItem('pbs.'+key,JSON.stringify(data));return true}catch{toast('Storage unavailable. Export your snapshot before closing.');return false}}
@@ -179,13 +179,14 @@ $('evaluation').innerHTML='<table>'+row('Model','5 nearest neighbours')+row('Tra
 $('channel').onchange=render;window.addEventListener('resize',render);
 function clearData(){frames=[];wave=[];lastAt=0;paused=null;marks=[];text('freeze','Freeze');text('match','');$('compare').reset();render()}
 function accept(f){
- if(!valid(f)||!validWave(f.wave))return;
+ if(!valid(f)||!validWave(f.wave)||f.seq===blockedSeq)return;
+ blockedSeq=null;
  const prev=frames.at(-1);if(prev&&prev.seq===f.seq)return;if(prev&&prev.seq>f.seq)clearData();
  const {seq,bpm,rr,quality}=f;frames.push({seq,bpm,rr,quality});if(frames.length>120)frames.shift();
  wave=f.wave;lastAt=now();stale=false;render()
 }
 function runDemo(){
- clearTimeout(timer);version++;mode='demo';source='Browser';kind=$('pattern').value;stale=false;clearData();started=now();
+ clearTimeout(timer);version++;mode='demo';source='Browser';kind=$('pattern').value;blockedSeq=null;stale=false;clearData();started=now();
  const tick=()=>{accept(synth(1500+100*Math.floor((now()-started)/200),kind));timer=setTimeout(tick,100)};tick()
 }
 async function boardRequest(path,address){
@@ -197,7 +198,7 @@ async function poll(id){
  try{const t=now(),f=await boardRequest('read',ip);if(id!==version)return;lag=Math.round(now()-t);accept(f)}catch{}
  if(id===version)timer=setTimeout(()=>poll(id),150)
 }
-setInterval(()=>{if(mode==='board'&&lastAt&&now()-lastAt>2000){stale=true;clearData()}},250);
+setInterval(()=>{if(mode==='board'&&lastAt&&now()-lastAt>2000){blockedSeq=frames.at(-1)?.seq;stale=true;clearData()}},250);
 function showSource(){text('message','');$('mode').value=mode;modeView();$('modal').showModal()}
 function modeView(){
  const b=$('mode').value==='board';$('patternLabel').hidden=b;$('boardFields').hidden=!b;$('apply').disabled=b&&!bridge;
@@ -212,7 +213,7 @@ $('connect').onsubmit=async e=>{
   const addr=$('ip').value.trim();text('message','Checking simulator…');$('apply').disabled=true;
   try{const t=now(),f=await boardRequest('pair',addr);
    if(!$('modal').open)return;
-   clearTimeout(timer);version++;mode='board';ip=addr;source='PB-Bench';lag=Math.round(now()-t);clearData();accept(f);poll(version);
+   clearTimeout(timer);version++;mode='board';ip=addr;blockedSeq=null;source='PB-Bench';lag=Math.round(now()-t);clearData();accept(f);poll(version);
   }catch{text('message','No simulator response. Check the address, Wi-Fi and hotspot isolation.');return}
   finally{$('apply').disabled=false}
  }

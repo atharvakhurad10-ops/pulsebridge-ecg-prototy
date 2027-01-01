@@ -1,0 +1,14 @@
+{$STUDIO_DOMAIN} {
+    basic_auth {
+        studio {$STUDIO_HASH}
+    }
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+        Cache-Control no-store
+        Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+    }
+    root * /srv
+    file_server
+}

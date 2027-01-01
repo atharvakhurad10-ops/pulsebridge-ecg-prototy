@@ -47,9 +47,10 @@ with sync_playwright() as pw:
         loc('nav button').nth(i).click()
         assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'),i
     p.set_viewport_size({'width':1300,'height':900})
+    sequence=[7000]
     def response(ip,path):
         if path=='/':return b'PulseBridge SIMULATION ONLY'
-        return json.dumps(dict(seq=7000,bpm=75,rr=800,quality=88,wave=[0]*1500))
+        return json.dumps(dict(seq=sequence[0],bpm=75,rr=800,quality=88,wave=[0]*1500))
     with patch.object(serve,'request',side_effect=response):
         loc('#source').click()
         loc('#mode').select_option('board')
@@ -57,6 +58,14 @@ with sync_playwright() as pw:
         expect(loc('#v0')).to_have_text('75.0')
         expect(loc('#state')).to_have_text('Signal unavailable',timeout=5000)
         expect(loc('#v0')).to_have_text('—')
+        p.wait_for_timeout(650)
+        expect(loc('#v0')).to_have_text('—')
+        sequence[0]=7100
+        expect(loc('#sample')).to_contain_text('#7100')
+        expect(loc('#v0')).to_have_text('75.0')
+        loc('#source').click()
+        loc('#mode').select_option('demo')
+        loc('#apply').click()
     p.goto(Path('PulseBridge-Studio.html').resolve().as_uri())
     expect(loc('#v0')).to_have_text('60.0')
     loc('#source').click()

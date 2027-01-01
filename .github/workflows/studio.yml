@@ -17,6 +17,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python studio/test_bridge.py
+      - name: Verify deployment configuration
+        run: |
+          docker run --rm -e STUDIO_DOMAIN=studio.example.org -e STUDIO_HASH='$2a$14$01234567890123456789012345678901234567890123456789012' -v "$PWD/studio/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - run: |
           pip install playwright
           python -m playwright install chromium --only-shell
