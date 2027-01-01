@@ -1,0 +1,34 @@
+name: Synthetic wireless bench
+on:
+  push:
+    paths:
+      - 'hardware/bench/**'
+      - '.github/workflows/bench.yml'
+      - 'hardware/*.ino'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@v2
+      - run: |
+          python3 hardware/bench/generate.py out
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+          arduino-cli lib install "Adafruit GFX Library" "MCUFRIEND_kbv"
+          arduino-cli compile --fqbn arduino:avr:uno --build-path "$RUNNER_TEMP/uno" out/BenchTFT
+          cp "$RUNNER_TEMP/uno/BenchTFT.ino.hex" out/
+          arduino-cli core install esp32:esp32@3.3.12
+          arduino-cli compile --fqbn esp32:esp32:esp32 --build-path "$RUNNER_TEMP/esp" out/BenchESP
+          cp "$RUNNER_TEMP"/esp/BenchESP.ino{,.bootloader,.partitions}.bin out/
+          cp "$HOME/.arduino15/packages/esp32/hardware/esp32/3.3.12/tools/partitions/boot_app0.bin" out/
+          (cd out && sha256sum *.bin *.hex > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PulseBridge-Synthetic-Bench
+          path: out/

@@ -1,0 +1,81 @@
+// Synthetic test source only. No sensor inputs or network credentials.
+#include <Arduino.h>
+#include <esp_random.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include "page.h"
+WebServer server(80);
+char passcode[13];
+uint32_t sampleCounter=0;
+float latestFiltered,latestBPM,latestRR,latestQuality;
+bool leadOffLatched=false;
+/*UART*/
+struct Snapshot {
+  uint32_t seq;
+  uint16_t rate,rr,quality;
+  int16_t trace[1500];
+};
+Snapshot published={},copyForHttp={};
+int16_t ringData[1500]={};
+SemaphoreHandle_t guard;
+void respond() {
+  xSemaphoreTake(guard,portMAX_DELAY);
+  memcpy(&copyForHttp,&published,sizeof(published));
+  xSemaphoreGive(guard);
+  server.sendHeader("Cache-Control","no-store");
+  if (!copyForHttp.seq) { server.send(503,"text/plain","starting");return; }
+  String json; json.reserve(8300);
+  json="{\"seq\":"; json+=copyForHttp.seq;
+  json+=",\"bpm\":"; json+=copyForHttp.rate;
+  json+=",\"rr\":"; json+=copyForHttp.rr/10.0f;
+  json+=",\"quality\":"; json+=copyForHttp.quality;
+  json+=",\"wave\":[";
+  uint32_t len=min((uint32_t)1500,copyForHttp.seq);
+  for (unsigned i=0;i<len;i++){
+    if(i)json+=',';
+    json+=copyForHttp.trace[(copyForHttp.seq-len+i)%1500];
+  }
+  json+="]}"; server.send(200,"application/json",json);
+}
+void serve(void*) {
+  for (;;) {server.handleClient(); vTaskDelay(pdMS_TO_TICKS(2));}
+}
+void setup(){
+  Serial2.begin(115200,SERIAL_8N1,16,17);
+  guard=xSemaphoreCreateMutex();
+  WiFi.mode(WIFI_AP);
+  uint8_t randomBytes[6]; esp_fill_random(randomBytes,6);
+  for (int i=0;i<6;i++) snprintf(passcode+2*i,3,"%02X",randomBytes[i]);
+  if (!guard || !WiFi.softAP("PB-Bench",passcode)) {delay(3000);ESP.restart();}
+  server.on("/",HTTP_GET,[]{server.send_P(200,"text/html",page);});
+  server.on("/frame",HTTP_GET,respond);
+  server.begin();
+  if (xTaskCreatePinnedToCore(serve,"benchWeb",8192,nullptr,1,nullptr,0)!=pdPASS) ESP.restart();
+}
+void loop(){
+  static uint32_t next=micros();
+  if ((int32_t)(micros()-next)<0) {delayMicroseconds(80);return;}
+  next+=2000;
+  if ((int32_t)(micros()-next)>10000) next=micros()+2000;
+  if (++sampleCounter==0) ESP.restart();
+  // Each 12-second block contains a whole number of beats.
+  unsigned block=((sampleCounter-1)/6000)%3;
+  unsigned period=block==0?500:block==1?400:300;
+  latestRR=period*2; latestBPM=60000.0f/latestRR;
+  latestQuality=block==0?92:block==1?88:96;
+  float t=((sampleCounter-1)%6000%period)/(float)period;
+  auto pulse=[t](float at,float width){float d=(t-at)/width;return expf(-d*d);};
+  latestFiltered=roundf(40*pulse(.14,.035)-60*pulse(.27,.014)+310*pulse(.30,.012)
+                       -92*pulse(.33,.019)+76*pulse(.58,.065));
+  ringData[(sampleCounter-1)%1500]=(int16_t)latestFiltered;
+  traceColumn(sampleCounter,latestFiltered);
+  if(sampleCounter%100==0){
+    sendSampleToDisplay();
+    xSemaphoreTake(guard,portMAX_DELAY);
+    published.seq=sampleCounter; published.rate=(uint16_t)latestBPM;
+    published.rr=(uint16_t)(latestRR*10); published.quality=(uint16_t)latestQuality;
+    memcpy(published.trace,ringData,sizeof(ringData));
+    xSemaphoreGive(guard);
+  }
+  if(sampleCounter%1000==52) Serial2.printf("KEY,%s\n",passcode);
+}

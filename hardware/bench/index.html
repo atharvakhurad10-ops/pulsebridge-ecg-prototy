@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PulseBridge • Bench</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071720;color:#edf7f7;font:16px system-ui}main{width:min(1000px,92%);margin:30px auto}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding-bottom:22px;border-bottom:1px solid #29404a}b{font-size:21px}small,label,p{color:#a5bdc7}em{font: bold 12px system-ui;letter-spacing:1px;color:#ffd89c}h1{letter-spacing:-1.2px;font-size:clamp(25px,4vw,40px);margin:24px 0 12px}section{padding:20px;background:#0e2530;border:1px solid #27424e;border-radius:15px;margin-top:14px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}strong{display:block;font-size:clamp(21px,5vw,43px);font-variant-numeric:tabular-nums;color:#71ebcb}canvas{width:100%;height:210px;display:block;margin-top:16px;background:linear-gradient(#25424c60 1px,transparent 1px),linear-gradient(90deg,#25424c60 1px,transparent 1px);background-size:5% 10%}input,button{font:inherit;border-radius:8px;padding:10px;background:#071720;color:white;border:1px solid #537684;width:100%}button{background:#77e4c8;color:#102729;font-weight:700;cursor:pointer}form{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;align-items:end}output{display:block;margin-top:15px;color:#ffdb98}p{line-height:1.5}#state{color:#8cead6}@media(max-width:620px){section{padding:10px}form{grid-template-columns:1fr 1fr}small{font-size:12px}}
+</style><main><header><b>PulseBridge</b><em>SIMULATION ONLY · SENSOR OFF</em></header>
+<h1>Display synchronization</h1><div class="bar"><span id="state">Waiting for test source</span><span id="seq">No frame</span></div>
+<div class="metrics"><section><small>Rate · BPM</small><strong id="rate">—</strong></section><section><small>RR · ms</small><strong id="rr">—</strong></section><section><small>Quality · %</small><strong id="quality">—</strong></section></div>
+<section><div class="bar"><b>Generated waveform</b><small>Last 3 s · 500 samples/s</small></div><canvas width="1500" height="400" id="wave"></canvas></section>
+<section><b>Check a TFT sample</b><p>Enter the four values from one TFT frame. The receiver keeps up to 120 recent frames. The TFT cannot report back automatically.</p>
+<form id="check"><label>Sample #<input name="id" type="number" min="100" step="100" required></label><label>BPM<input name="rate" type="number" step="0.1" required></label><label>RR (ms)<input name="rr" type="number" step="0.1" required></label><label>Quality (%)<input name="quality" type="number" required></label><button>Compare</button></form><output id="result" role="status"></output></section>
+<p>Test sequence · 60, 75 and 100 BPM, changing every 12 seconds. All values are generated. The quality number is a test value.</p></main>
+<script>
+const el=id=>document.getElementById(id),ctx=el('wave').getContext('2d'),historyMap=new Map();
+let last=0,at=0;
+function clear(){historyMap.clear();last=0;el('state').textContent='No fresh test data';el('seq').textContent='No frame';for(const id of ['rate','rr','quality'])el(id).textContent='—';ctx.clearRect(0,0,1500,400);el('result').textContent=''}
+function display(f){
+ if(f.seq===last)return;
+ if(f.seq<last)clear();
+ last=f.seq;at=performance.now();
+ el('state').textContent='Receiving synthetic frames';el('seq').textContent='Sample #'+last;
+ el('rate').textContent=f.bpm.toFixed(1);el('rr').textContent=f.rr.toFixed(1);el('quality').textContent=f.quality;
+ historyMap.set(last,[f.bpm,f.rr,f.quality]);if(historyMap.size>120)historyMap.delete(historyMap.keys().next().value);
+ ctx.clearRect(0,0,1500,400);ctx.beginPath();ctx.strokeStyle='#70efc5';ctx.lineWidth=3;
+ f.wave.forEach((v,i)=>ctx.lineTo(1500-f.wave.length+i,200-v/2));ctx.stroke()
+}
+el('check').onsubmit=e=>{e.preventDefault();const d=new FormData(e.target),id=Number(d.get('id')),a=historyMap.get(id);
+ const bad=a?['rate','rr','quality'].filter((key,i)=>Number(d.get(key))!==a[i]):[];
+ el('result').textContent='#'+id+' · '+(!a?'Unavailable in this session':bad.length?'Mismatch in '+bad.join(', ')+'. Web values '+a.join(' / '):'All three values match the entered TFT frame')};
+async function poll(){
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),1500);
+ try{const r=await fetch('/frame',{cache:'no-store',signal:ctrl.signal});if(r.ok)display(await r.json())}catch{}finally{clearTimeout(timer);setTimeout(poll,100)}
+}
+setInterval(()=>{if(last&&performance.now()-at>2000)clear()},250);poll()
+</script></html>
