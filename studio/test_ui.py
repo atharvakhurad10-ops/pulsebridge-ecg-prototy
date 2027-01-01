@@ -107,6 +107,19 @@ with sync_playwright() as pw:
     viewer.locator('#auth .primary').click()
     expect(viewer.locator('#profile')).to_have_text('tester')
     viewer.locator('#wearable').click()
+    viewer.evaluate("""()=>{
+      window.writes=[];
+      const port=new EventTarget();
+      Object.assign(port,{open:async()=>{},close:async()=>{},
+        readable:new ReadableStream({start(c){
+          for(const s of ['Boot PB-H10-','DISPLAY-1'])c.enqueue(new TextEncoder().encode(s))
+        }}),
+        writable:new WritableStream({write(bytes){writes.push(Array.from(bytes))}})
+      });
+      Object.defineProperty(navigator,'serial',{value:{requestPort:async()=>port}})
+    }""")
+    viewer.locator('#serial').click()
+    expect(viewer.locator('#display')).to_contain_text('ESP32 linked')
     viewer.locator('#watch').click()
     expect(loc('#status')).to_have_text('Waiting for a source')
     p.evaluate("""()=>{
@@ -134,6 +147,13 @@ with sync_playwright() as pw:
     expect(viewer.locator('#seq')).to_have_text('3')
     expect(viewer.locator('#rr')).to_have_text('1000')
     expect(viewer.locator('#bpm')).to_have_text('60')
+    expect(viewer.locator('#delivery')).to_contain_text('USB sample #3')
+    assert viewer.evaluate('writes.map(a=>a[3])')==[2,3]
+    viewer.evaluate("""()=>{for(let i=4;i<=10;i++)forward({seq:i,bpm:60,rr:1000,wave:[-1]})}""")
+    expect(viewer.locator('#delivery')).to_contain_text('USB sample #9 · 0 queued · 1 skipped')
+    assert viewer.evaluate('writes.map(a=>a[3])')==list(range(2,10))
+    viewer.locator('#unlink').click()
+    expect(viewer.locator('#display')).to_have_text('Display unlinked')
     encoded=p.evaluate('Array.from(encode({seq:3,bpm:60,rr:1000,wave:[-1,32,128]}))')
     assert len(encoded)==21 and sum(encoded)%256==0 and encoded[11:14]==[255]*3
     expect(loc('#seq')).to_have_text('—',timeout=5000)

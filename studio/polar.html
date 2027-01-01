@@ -14,7 +14,7 @@
 <section><article>Heart rate<strong id="bpm">—</strong><small>BPM</small></article><article>Latest RR<strong id="rr">—</strong><small>ms</small></article><article>Sample<strong id="seq">—</strong><small>Session count</small></article></section>
 <figure><figcaption>ECG · 130 Hz · 5 seconds · <span id="scale">microvolts</span></figcaption><canvas id="trace" aria-label="Latest five seconds of Polar ECG"></canvas></figure>
 <div class="controls"><button id="serial">Link ESP32 display</button><button id="unlink" disabled>Unlink</button></div>
-<p id="display"></p>
+<p id="display"></p><small id="delivery" role="status"></small>
 <details><summary>How the connections work</summary>
 <p>Choose your Polar H10 in a Bluetooth-enabled Chrome browser. Keep this tab foregrounded. BPM and RR come from separate heart rate notifications and can update independently of ECG. Missing values appear as dashes. Data clears when the stream stops.</p>
 <p>Direct mode keeps data here. For phone to laptop viewing, sign into the same private HTTPS Studio server on both devices. Enable relay before connecting on your phone. Choose Watch on the laptop. The server buffers packets in memory for up to three seconds. All signed-in sessions of that account can view them. Use a private account.</p>
@@ -55,12 +55,30 @@ function plot(){
  values.forEach((x,i)=>g.lineTo((650-values.length+i)*w/650,h/2-x*(h/2-5)/scale));g.stroke()
 }
 function blank(){values=[];received=0;['bpm','rr','seq'].forEach(k=>say(k,'—'));plot()}
+let queued=0,skipped=0,sent=0;
+function delivery(){
+ say('delivery',writer?'USB sample '+(sent?'#'+sent:'—')+' · '+queued+' queued · '+skipped+' skipped · TFT drawing unconfirmed':'')
+}
+function forward(f){
+ if(!writer)return;
+ // Keep a small burst in order. Bound latency if the port stalls.
+ if(queued>=6){skipped++;delivery();return}
+ const active=writer;
+ queued++;delivery();
+ active.write(encode(f)).then(()=>{
+  if(active!==writer)return;
+  queued--;sent=f.seq;delivery()
+ },()=>{
+  if(active!==writer)return;
+  unlink().then(()=>say('display','USB write failed. Check the relay and reconnect.'))
+ })
+}
 function render(f){
  if(last && f.seq!==last+f.wave.length)values=[];
  last=f.seq;received=Date.now();values=values.concat(f.wave).slice(-650);
  for(const k of ['bpm','rr','seq'])say(k,f[k]||'—');
  plot();say('status',session.local?'H10 connected · '+(session.share?'Relaying':'Browser only'):'Receiving from paired account');
- if(writer && writer.desiredSize>0)writer.write(encode(f)).catch(()=>say('display','USB write failed. Unlink and retry.'))
+ forward(f)
 }
 async function api(op,payload={}){
  const res=await fetch('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:user,...payload}),signal:AbortSignal.timeout(3000)});
@@ -147,7 +165,7 @@ $('connect').onclick=async()=>{
  }catch(e){if(session===s)stop('Connection ended · '+e.message)}
 };
 async function unlink(){
- const r=reader,w=writer,p=port;reader=writer=port=null;
+ const r=reader,w=writer,p=port;reader=writer=port=null;delivery();
  if(r){try{await r.cancel()}catch{}try{r.releaseLock()}catch{}}
  if(w){try{await w.close()}catch{}try{w.releaseLock()}catch{}}
  if(p)try{await p.close()}catch{}
@@ -167,7 +185,9 @@ $('serial').onclick=async()=>{
     buf=(buf+decoder.decode(value)).slice(-1024)
    }
   }finally{clearTimeout(timeout)}
-  reader.releaseLock();reader=null;writer=port.writable.getWriter();$('unlink').disabled=false;
+  reader.releaseLock();reader=null;writer=port.writable.getWriter();queued=skipped=sent=0;delivery();$('unlink').disabled=false;
+  const activePort=port;
+  activePort.addEventListener('disconnect',()=>{if(activePort===port)unlink().then(()=>say('display','Relay disconnected'))},{once:true});
   say('display','ESP32 linked · Compare sample numbers on the TFT')
  }catch(e){await unlink();say('display',e.message)}
 };

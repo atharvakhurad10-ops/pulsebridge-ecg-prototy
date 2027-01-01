@@ -1,7 +1,7 @@
 name: Polar display firmware
 on:
   push:
-    paths: ['hardware/polar/**', '.github/workflows/polar.yml']
+    paths: ['studio/polar.html', 'hardware/polar/**', '.github/workflows/polar.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +13,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check browser packets through both sketches
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Ihardware/polar/tests hardware/polar/tests/pipeline.cpp -o /tmp/pipeline
+          node hardware/polar/tests/frames.cjs | /tmp/pipeline
       - uses: arduino/setup-arduino-cli@v2
       - run: |
           arduino-cli core update-index

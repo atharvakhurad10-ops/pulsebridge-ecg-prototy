@@ -26,7 +26,8 @@ void setup(){
 uint16_t wordAt(int n){return packet[n]|((uint16_t)packet[n+1]<<8);}
 void showFrame(){
   uint32_t seq=wordAt(3)|((uint32_t)wordAt(5)<<16);
-  if (seq!=lastSeq+packet[2]) prevY=-1;
+  if (!lastSeq) screen.fillRect(0,34,320,46,0);
+  else if (seq!=lastSeq+packet[2]) clearTrace();
   lastSeq=seq;
   uint16_t bpm=wordAt(7),rr=wordAt(9);
   screen.setCursor(6,38);screen.print(F("BPM "));
@@ -47,7 +48,7 @@ void showFrame(){
   lastFrame=millis();
 }
 void loop(){
-  if(lastFrame && millis()-lastFrame>3000)waiting();
+  if(lastSeq && millis()-lastFrame>=3000)waiting();
   if(!Serial.available())return;
   if(millis()-lastByte>250)used=0;
   lastByte=millis();
