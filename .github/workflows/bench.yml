@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'hardware/bench/**'
+      - '!hardware/bench/README.md'
       - '.github/workflows/bench.yml'
       - 'hardware/*.ino'
 permissions:
@@ -15,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: node hardware/bench/test.cjs
       - uses: arduino/setup-arduino-cli@v2
       - run: |
           python3 hardware/bench/generate.py out

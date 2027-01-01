@@ -2,6 +2,10 @@
 
 PulseBridge is an educational ECG monitoring prototype built around an ESP32, an AD8232 single-lead ECG module, an Arduino TFT display, a FastAPI backend, and a React/TypeScript dashboard.
 
+## Wireless simulator with no sensor input
+
+Use [the separate bench instructions](hardware/bench/README.md) and **Flash-Bench.bat** for the generated TFT and Wi-Fi demonstration. This test runs its own web page on the ESP32. The device firmware below is a different pair.
+
 ## TFT waveform on the classic Uno
 
 Use a bench simulator only. Keep all body leads disconnected. Download the project from **this branch** and use both matching firmware ZIPs below. The previous ESP32 firmware only sends numerical frames and will leave the plot empty.
