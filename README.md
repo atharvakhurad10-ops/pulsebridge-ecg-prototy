@@ -4,7 +4,7 @@ PulseBridge is an educational ECG monitoring prototype built around an ESP32, an
 
 ## PulseBridge Studio
 
-**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53170500222/artifacts/18414580339) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
+**Start here for the simulator dashboard.** Use [the tested Windows package](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53193916874/artifacts/18424020071) while signed in, or download the full branch. Extract the ZIP. The launcher and studio folder must stay together. The existing firmware and the earlier React and FastAPI project remain separate.
 
 | Mode | How to open | What works |
 | --- | --- | --- |
@@ -48,7 +48,9 @@ Playback stays in the browser. Closing the dialog clears the loaded samples. The
 
 ### When ready for a bench test
 
-Keep the electrode cable disconnected. The simulator generates all data. The existing PB-Bench direct firmware works without a new upload. For simultaneous internet follow [shared network setup](hardware/bench/README.md) with the matching upgraded firmware. The TFT key is used by Wi-Fi settings. Never paste a Wi-Fi password into Studio.
+Keep the electrode cable disconnected. The simulator generates all data. The existing PB-Bench direct firmware works without a new upload. For simultaneous internet follow [shared network setup](hardware/bench/README.md) with the matching upgraded firmware. On Windows, double-click `Open-Studio.bat` and open http://127.0.0.1:8978/start. Choose **TFT key**. Enter only the current 12 hexadecimal characters from the display and select **Join PB-Bench and open monitor**. Spaces are accepted. Each ESP32 reboot generates a new key. Studio passes the key to the local Windows WLAN service using a temporary profile. The site does not store it in the profile database. Never enter your home or hotspot password in this field.
+
+Direct mode can interrupt internet access. With multiple Wi-Fi adapters, or if Windows declines the connection, join PB-Bench manually in Windows and click **Already connected? Check display**. The monitor switches from generated browser data only after receiving a valid simulator frame. To keep internet access, use the shared-network firmware and choose **Shared Wi-Fi** with the board's current LAN address. The Windows Wi-Fi controls are available only through the local server. The test loop link requires a running `Run-Tests.bat` session.
 
 Start the laptop mode and keep its console open. On the same private network as the simulator choose **Change source**, **PB-Bench**, then enter the board's numeric IPv4 address. Direct mode uses 192.168.4.1. With shared Wi-Fi use the address shown during network setup. Keep the laptop connected to the same hotspot as the ESP32. The bridge verifies the simulator page marker and expected test sequence, not the physical board's identity. Local HTTP is unencrypted. Do not expose the bridge or ESP32 to the internet.
 
@@ -72,7 +74,7 @@ Use Docker Compose with a server and a domain pointing to it. Reserve ports 80 a
 
 ### Tests
 
-Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53170500222/artifacts/18413528285) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
+Run `python studio/test_bridge.py`. The Studio checks workflow also validates the Caddy configuration and runs Chromium tests at desktop and mobile widths, including simulated connection loss and recovery. The [preview archive](https://github.com/atharvakhurad10-ops/pulsebridge-ecg-prototy/actions/runs/53193916874/artifacts/18423975204) contains desktop and mobile screenshots and the sample PDF from the tested build. GitHub Actions downloads expire. The source remains in the branch.
 
 ## Wireless simulator with no sensor input
 
