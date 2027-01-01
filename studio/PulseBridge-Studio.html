@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en" data-bridge="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PulseBridge Studio · Signal lab</title><style>
+*{box-sizing:border-box}html{--bg:#f3f6f4;--fg:#102f32;--sub:#526d70;--card:white;--line:#d7e3df;--green:#007960;--lite:#e1f4ea;--amber:#a54819;color-scheme:light}
+html.dark{--bg:#0b1b22;--fg:#ebf9f6;--sub:#adc4c6;--card:#142a32;--line:#294048;--green:#70edc1;--lite:#193e39;--amber:#ffb878;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,select,input,textarea{font:inherit;color:inherit;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);max-width:100%;min-width:0}
+input,textarea{width:100%;margin-top:5px}button,select,summary{cursor:pointer}button{font-weight:600}button:hover,select:hover{border-color:var(--green)}button:disabled{opacity:.5;cursor:default}button.primary{background:#00765d;color:white;border-color:transparent}button.active{background:var(--lite);color:var(--green)}
+a{color:var(--green)}h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,3vw,38px);letter-spacing:-1.3px;line-height:1.2}h2{font-size:19px;letter-spacing:-.45px}h3{font-size:16px}small,label,p,.muted{color:var(--sub);font-size:14px}p{margin-top:6px;line-height:1.65}
+aside{position:fixed;inset:0 auto 0 0;width:218px;background:#0d3034;color:white;padding:28px 17px;display:flex;flex-direction:column;gap:28px}
+.brand,.flex,.bar,nav button{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar{justify-content:space-between}.brand{font-size:21px;letter-spacing:-.9px;font-weight:700;gap:8px}.brand svg{background:#8af0c9;color:#0d3034;border-radius:11px;width:36px;height:36px;padding:4px}
+nav{display:grid;gap:5px}nav button{color:#bad4d2;background:none;border:0;width:100%;font-weight:500;text-align:left;gap:13px;padding:13px}nav button.active,nav button:hover{color:#a9ffde;background:#214b4c}nav svg{width:19px;height:19px}
+.foot{margin-top:auto;color:#acd4ca;font-size:13px;padding:12px 8px;border-top:1px solid #386064}.cap{text-transform:uppercase;font-size:11px;letter-spacing:1.6px;font-weight:700}
+main{margin-left:218px;padding:24px clamp(20px,3.5vw,64px) 44px;max-width:1660px}
+header{margin-bottom:25px;padding-bottom:17px;border-bottom:1px solid var(--line)}
+.pill{display:inline-flex;gap:7px;align-items:center;border-radius:99px;padding:6px 11px;background:var(--lite);color:var(--green);font-weight:650;font-size:12px}
+.warn{color:var(--amber)}.grid{display:grid;gap:15px;grid-template-columns:repeat(3,minmax(0,1fr));margin:20px 0}.split{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;margin-top:16px}
+article,.box{border:1px solid var(--line);background:var(--card);border-radius:17px;padding:20px;min-width:0;box-shadow:0 3px 10px #142d3504}.num{font-size:clamp(26px,3.3vw,46px);font-weight:650;letter-spacing:-1.7px;line-height:1.3}.num small{letter-spacing:0;font-weight:500;margin-left:6px}.spark{width:100%;height:38px;margin-top:6px;display:block}
+.scope{color:#ecfffa;background:#0c2a31;border-radius:19px;padding:20px 22px;break-inside:avoid}.scope small{color:#afc8cc}.scope button,.scope select{background:#163f45;color:#e1faf5;border:1px solid #356167;padding:7px 12px}.scope button.active{background:#a5f4d7;color:#14383b}
+#trace{display:block;width:100%;height:clamp(180px,26vh,320px);margin:14px 0;cursor:crosshair;touch-action:pan-y}.scope .bar small{font:12px monospace}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:12px 8px;border-bottom:1px solid var(--line)}th{color:var(--sub);font-size:12px}td:last-child{text-align:right}.scroll{overflow:auto}.stack{display:grid;gap:14px;margin-top:18px}.gap{margin-top:16px}.compact button{padding:6px 10px;font-size:13px}.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}summary{font-weight:600}output{display:block;font-weight:600;color:var(--green);margin-top:8px}
+dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);padding:24px;width:min(480px,94vw);border-radius:22px}dialog::backdrop{background:#021519aa}dialog button{width:100%}#notice{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#134b46;color:white;padding:12px 20px;border-radius:10px;z-index:4;width:max-content;max-width:94%}#notice:empty,[hidden]{display:none!important}
+#trend{height:200px;width:100%;display:block}.report{max-width:860px;margin:20px auto}.report article{margin-top:14px}.report canvas{width:100%;height:180px}.report p{overflow-wrap:anywhere}
+@media(max-width:980px){aside{position:static;width:100%;padding:12px 18px;gap:10px}.brand{font-size:19px}.brand svg{width:30px;height:30px}.foot{display:none}nav{display:flex;overflow:auto}nav button{white-space:nowrap;width:auto;flex-wrap:nowrap;font-size:14px;padding:9px 11px;gap:7px}main{margin:0;padding:18px}.split{grid-template-columns:1fr}}
+@media(max-width:605px){main{padding:12px}.grid{gap:6px;margin:13px 0}article,.scope,.box{padding:13px}.grid article{padding:11px 8px;border-radius:12px}.num{font-size:22px;letter-spacing:-.7px}.num small{font-size:11px;display:block;margin:0}.grid small{font-size:12px}.spark{height:26px}button,select{font-size:13px;padding:9px}.cap{font-size:10px}header{margin-bottom:14px}.bar{gap:9px}.brand{font-size:18px}}
+@media print{aside,header,button,dialog,#notice,.top,#monitor,#analysis,#library,#journal,#network{display:none!important}html,html.dark{--fg:#102f32;--card:white;--bg:white;--sub:#394d52;--line:#ccd9d6;--green:#00644e;color-scheme:light}main{margin:0;padding:0}.report article{break-inside:avoid}.report{margin:0}.report canvas{height:145px}body{print-color-adjust:exact}}
+</style></head><body>
+<aside><div class="brand"><svg viewBox="0 0 32 32"><path d="M1 16H8L12 6L18 26L22 12L25 16H31" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linejoin="round"/></svg>PulseBridge</div><nav id="nav" aria-label="Workspace"></nav><div class="foot"><div class="cap">Studio · 01</div>Engineering simulator<br>Educational use only</div></aside>
+<main><header class="bar"><div class="flex"><span class="pill" id="badge">● Browser simulation</span><small id="state">Synthetic only</small></div><div class="flex compact"><button id="theme">Dark mode</button><button id="source">Change source</button></div></header>
+<div class="bar top"><div><h1 id="title">Signal monitor</h1><p id="desc">Generated ECG · No sensor input</p></div><div class="flex"><button id="save" class="primary">Save snapshot</button><button id="reportBtn">View report</button></div></div>
+<section id="monitor">
+<div class="grid" id="tiles"></div>
+<div class="scope"><div class="bar"><div><h2>ECG waveform</h2><small id="sample">Starting…</small></div><div class="flex"><select id="span" aria-label="Trace window"><option value="1">1 second</option><option value="2">2 seconds</option><option value="3" selected>3 seconds</option></select><button id="freeze">Freeze</button><button id="full">Expand</button></div></div>
+<canvas id="trace" aria-label="Synthetic waveform in counts. Select two points to measure elapsed time."></canvas><div class="bar"><small id="cursor">Select two points to measure time</small><small>500 Hz · 200 ms / division</small></div></div>
+<div class="split"><article><div class="bar"><h2>Signal classifier</h2><span class="pill">Local ML</span></div><div class="num gap" id="classify">Collecting</div><p id="explain"></p><button class="gap" id="details">Inspect analysis →</button></article>
+<article><div class="bar"><h2>TFT comparison</h2><small id="buffer"></small></div><p id="compareHint">Practice with a sample number and the three displayed values.</p>
+<form id="compare" class="stack"><div class="form"><label>Sample #<input name="seq" type="number" min="100" step="100" required></label><label>BPM<input name="bpm" type="number" required step=".1"></label><label>RR (ms)<input name="rr" type="number" required step=".1"></label><label>Quality (%)<input name="quality" type="number" required min="0" max="100"></label></div><div class="flex"><button class="primary">Compare</button><button type="button" id="copy">Use example</button></div></form><output id="match"></output></article></div></section>
+<section id="analysis" hidden><div class="grid" id="stats"></div><article><div class="bar"><h2>Frame trends</h2><select id="channel"><option value="bpm">BPM</option><option value="rr">RR interval</option><option value="quality">Quality</option></select></div><canvas id="trend"></canvas><small id="trendNote"></small></article>
+<div class="split"><article><h2>Model evaluation</h2><div id="evaluation"></div></article><article><h2>Interpretation</h2><div id="features"></div><p>These are simulator patterns. The rate and interval come from the generator. Repeated frame values are unsuitable for beat-to-beat HRV, rhythm diagnosis or disease prediction.</p></article></div></section>
+<section id="library" class="stack" hidden><article><div class="bar"><h2>Saved snapshots</h2><button id="loadFile">Import JSON</button><input id="file" type="file" accept=".json" hidden></div><p>Each snapshot includes the current waveform and up to 120 metric frames. Saved in this browser on this device. Export before clearing browser data.</p><div id="rows" class="scroll"></div></article><article><h2>Compare two snapshots</h2><div class="form gap"><select aria-label="First snapshot" id="a"></select><select aria-label="Second snapshot" id="b"></select></div><div id="difference"></div></article></section>
+<section id="journal" class="stack" hidden><article><h2>Wellness log</h2><p>Optional personal notes, kept in this browser and excluded from reports. No targets or treatment advice.</p><form id="entry" class="stack"><div class="form"><label>Date<input type="date" name="day" required></label><label>Sleep (hours)<input type="number" name="sleep" min="0" max="24" step=".1"></label><label>Activity (minutes)<input type="number" name="active" min="0" max="1440"></label><label>Water logged (mL)<input type="number" name="water" min="0"></label></div><label>Notes<textarea name="note" maxlength="300" placeholder="Meals, activities or observations"></textarea></label><button>Save daily entry</button></form></article><article id="entries"></article></section>
+<section id="network" hidden class="stack"><article><h2>Choose a data source</h2><p>Browser mode runs without equipment or internet. PB-Bench uses the ESP32 simulator on your private network.</p><div class="flex gap"><button id="choose">Change source</button><button id="setup">Wi-Fi instructions</button></div><div id="instructions" hidden><p>With the Wi-Fi upgrade installed, connect a setup device to PB-Bench using the current TFT key. Go to http://192.168.4.1/ and choose Connect or change network. Join a trusted 2.4 GHz hotspot, then enter the numeric address shown there in Studio. Your laptop and ESP32 must be able to communicate on the same network.</p><p>Direct mode works at 192.168.4.1 without internet. The original simulator firmware supports direct mode only. Keep all electrodes unplugged.</p></div></article><article><h2>Connection diagnostics</h2><div id="diag"></div></article><article><h2>Local storage</h2><p>Use synthetic data only. Browser storage is local and unencrypted. Clearing it removes snapshots and journal entries on this browser.</p><button class="gap" id="erase">Clear Studio data</button></article></section>
+<section id="report" hidden class="report"></section></main>
+<dialog id="modal"><form id="connect" class="stack"><div class="bar"><h2>Signal source</h2><button style="width:auto" type="button" id="close">Close</button></div><label>Source<select style="width:100%" id="mode"><option value="demo">Browser simulation</option><option value="board">PB-Bench · Wi-Fi</option></select></label><label id="patternLabel">Generated signal<select id="pattern" style="width:100%"><option value="clean">Clean waveform</option><option value="noise">Added noise</option><option value="flat">Flat signal</option><option value="clip">Clipped peaks</option></select></label><div id="boardFields" hidden><p id="tip"></p><label>ESP32 IPv4 address<input id="ip" value="192.168.4.1" autocomplete="off"></label></div><button class="primary" id="apply">Start</button><output id="message"></output></form></dialog><div id="notice" role="status"></div><script>'use strict';
+const labels={clean:'Clean',noise:'Noisy',flat:'Flat',clip:'Clipped'};
+const descriptions={clean:'Resembles the clean generated template.',noise:'Rapid changes resemble added noise. Compare with the clean simulation.',flat:'Very little variation across the window.',clip:'Repeated values at the limits resemble clipped peaks.'};
+function sample(i,kind,period,amp,noise,ceiling,rand){
+ const p=(i%period)/period, g=(c,w)=>Math.exp(-(((p-c)/w)**2));
+ let v=amp*(40*g(.14,.035)-60*g(.27,.014)+310*g(.30,.012)-92*g(.33,.019)+76*g(.58,.065));
+ if(kind==='flat')v=0;
+ if(kind==='clip')v=Math.max(-ceiling,Math.min(ceiling,v));
+ return Math.round(v+(rand()-.5)*noise)
+}
+function randomFor(seed){
+ let x=seed>>>0;return ()=>((x=(Math.imul(x,1664525)+1013904223)>>>0)/4294967296)
+}
+function vector(w){
+ const hi=Math.max(...w),lo=Math.min(...w),range=hi-lo;
+ let diff=0,tail=0;
+ for(let i=1;i<w.length;i++){diff+=Math.abs(w[i]-w[i-1]);if(w[i]>=hi-2)tail++}
+ return [range/400,diff/(w.length*35),range<10?0:tail/w.length*18]
+}
+function training(seed,count){
+ const rng=randomFor(seed),out=[];
+ for(const k of Object.keys(labels))for(let i=0;i<count;i++){
+  const p=285+Math.floor(rng()*255),amp=.78+rng()*.42,noise=k==='noise'?60+120*rng():k==='clip'?0:rng()*5,cap=65+rng()*70;
+  const w=Array.from({length:1500},(_,n)=>sample(n,k,p,amp,noise,cap,rng));
+  out.push({k,x:vector(w)})
+ }
+ return out
+}
+const fit=training(34673,50);
+function predict(x){
+ const choices=fit.map(a=>({k:a.k,d:a.x.reduce((s,v,i)=>s+(v-x[i])**2,0)})).sort((a,b)=>a.d-b.d).slice(0,5);
+ const votes={};for(const c of choices)votes[c.k]=(votes[c.k]||0)+1;
+ const k=Object.keys(votes).sort((a,b)=>votes[b]-votes[a])[0];
+ return votes[k]>=4&&choices[0].d<.6?k:'uncertain'
+}
+const held=training(79827,25),hits=held.filter(a=>predict(a.x)===a.k).length;
+function synth(n,kind){
+ const block=Math.floor((n-1)/6000)%3,rr=[1000,800,600][block],wave=[];
+ for(let i=Math.max(0,n-1500);i<n;i++){
+  const t=i%6000,period=[500,400,300][Math.floor(i/6000)%3];
+  const rand=()=>{let x=Math.sin(i*13.782)*39443;return x-Math.floor(x)};
+  wave.push(sample(t,kind,period,1,kind==='noise'?130:0,98,rand))
+ }
+ return {seq:n,bpm:60000/rr,rr,quality:[92,88,96][block],wave}
+}
+const keys=['bpm','rr','quality'],names=['Heart rate','RR interval','Test quality'],units=['BPM','ms','%'];
+function valid(f){
+ return f&&Number.isSafeInteger(f.seq)&&f.seq>0&&f.seq<=4294967295&&f.seq%100===0&&keys.every((k,i)=>Number.isFinite(f[k])&&f[k]>=0&&f[k]<=[300,5000,100][i])
+}
+function validWave(w){return Array.isArray(w)&&w.length>=100&&w.length<=1500&&w.every(v=>Number.isFinite(v)&&Math.abs(v)<=1000)}
+function cleanSnapshot(s){
+ if(!s||s.format!=='pb-studio-1'||!Array.isArray(s.frames)||s.frames.length<1||s.frames.length>120||!validWave(s.wave)||!Number.isFinite(s.date)||s.date<0||s.date>9e12)throw Error('Invalid recording');
+ let prev=0;const frames=s.frames.map(f=>{if(!valid(f)||f.seq<=prev)throw Error('Invalid sequence');prev=f.seq;return {seq:f.seq,bpm:f.bpm,rr:f.rr,quality:f.quality}});
+ return {format:s.format,frames,wave:s.wave.slice(),date:s.date,source:['PB-Bench','Browser'].includes(s.source)?s.source:'Imported'}
+}
+function gaps(frames){return frames.length?(frames.at(-1).seq-frames[0].seq)/100+1-frames.length:0}
+function compare(frames,seq,values){
+ const found=frames.find(f=>f.seq===seq);
+ if(!found)return 'Sample unavailable in this window.';
+ const bad=keys.map((k,i)=>found[k]===values[i]?'':names[i]).filter(Boolean);
+ return bad.length?'Mismatch in '+bad.join(', ')+'. Web values '+keys.map(k=>found[k]).join(' / '):'All three entered values match sample #'+seq+'.'
+}
+function average(fs,k){return fs.reduce((s,f)=>s+f[k],0)/fs.length}
+const $=id=>document.getElementById(id),text=(id,s)=>$(id).textContent=s;
+const bridge=document.documentElement.dataset.bridge==='yes',pages=['monitor','analysis','library','journal','network','report'],titles=['Signal monitor','Signal analysis','Recordings','Wellness log','Connections','Snapshot report'];
+const paths=['M2 12h5l3-8 4 16 3-8h5','M4 20V9m8 11V4m8 16v-7','M3 5h18v14H3z M7 9h10M7 14h6','M5 3h14v18H5z M3 7h4M3 12h4M3 17h4M10 8h5M10 13h5','M2 8Q12 0 22 8M5 12Q12 6 19 12M8 16Q12 12 16 16M12 20h.1','M5 2h9l5 5v15H5z M14 2v6h5M8 12h8M8 16h8'];
+const svg=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
+let page='monitor',mode='demo',kind='clean',frames=[],wave=[],paused=null,marks=[],saved=[],journal=[],current=null,source='Browser',ip='',lastAt=0,lag=0,version=0,started=0,timer,notification,stale=false;
+const now=()=>performance.now(),date=t=>new Date(t).toLocaleString(),snapshot=()=>({format:'pb-studio-1',date:Date.now(),source,wave:wave.slice(),frames:frames.slice()});
+function toast(s){text('notice',s);clearTimeout(notification);notification=setTimeout(()=>text('notice',''),4000)}
+function persist(key,data){try{localStorage.setItem('pbs.'+key,JSON.stringify(data));return true}catch{toast('Storage unavailable. Export your snapshot before closing.');return false}}
+function read(key,d){try{return JSON.parse(localStorage.getItem('pbs.'+key)??'null')??d}catch{return d}}
+try{saved=read('saved',[]).map(cleanSnapshot);journal=read('journal',[]).filter(e=>typeof e.day==='string')}catch{toast('Some saved data could not be loaded.')}
+function theme(on){document.documentElement.classList.toggle('dark',on);text('theme',on?'Light mode':'Dark mode')}
+theme(read('dark',false));$('theme').onclick=()=>{const on=!document.documentElement.classList.contains('dark');theme(on);persist('dark',on);render()};
+$('nav').innerHTML=titles.map((v,i)=>'<button>'+svg(paths[i])+v+'</button>').join('');
+Array.from($('nav').children).forEach((b,i)=>b.onclick=()=>go(pages[i]));
+function go(id,record){
+ if(id==='report'){current=record||snapshot();if(!current.frames.length)return toast('Wait for a fresh frame.')}
+ page=id;pages.forEach((v,i)=>{$(v).hidden=v!==page;$('nav').children[i].classList.toggle('active',v===page)});
+ text('title',titles[pages.indexOf(page)]);$('save').hidden=!['monitor','analysis'].includes(page);$('reportBtn').hidden=$('save').hidden;
+ text('desc',({monitor:'Generated ECG · No sensor input',analysis:'Engineering metrics for synthetic signals',library:'Review and compare local recordings',journal:'Optional notes · Saved on this browser',network:'Simulator setup and frame delivery',report:'Static copy · Synthetic data only'})[page]);
+ if(id==='library')library();if(id==='report')report();if(id==='journal')entries();render();
+}
+$('tiles').innerHTML=names.map((n,i)=>'<article><small>'+n+'</small><div class="num"><span id="v'+i+'">—</span><small>'+units[i]+'</small></div><canvas class="spark" id="s'+i+'"></canvas></article>').join('');
+function plot(c,data,color,scope=false,grid=false){
+ const rect=c.getBoundingClientRect(),r=Math.min(window.devicePixelRatio||1,2),w=Math.max(1,rect.width),h=Math.max(1,rect.height);
+ c.width=w*r;c.height=h*r;const g=c.getContext('2d');g.scale(r,r);
+ if(grid){
+  g.strokeStyle=scope?'#265057':'#b5c9c755';g.lineWidth=.7;g.beginPath();
+  const step=scope?w/(Number($('span').value)*5):w/10;
+  for(let i=0;i<w;i+=step){g.moveTo(i,0);g.lineTo(i,h)}
+  for(let i=0;i<=8;i++){g.moveTo(0,i*h/8);g.lineTo(w,i*h/8)}g.stroke()
+ }
+ const vals=data.filter(Number.isFinite);if(!vals.length)return;
+ const low=scope?-400:Math.min(...vals)-1,high=scope?400:Math.max(...vals)+1;
+ g.strokeStyle=color;g.lineWidth=scope?2.1:2;g.lineJoin='round';g.beginPath();let start=true;
+ data.forEach((v,i)=>{if(!Number.isFinite(v)){start=true;return}const x=i*w/Math.max(1,data.length-1),y=h-4-(v-low)/(high-low)*(h-8);if(start)g.moveTo(x,y);else g.lineTo(x,y);start=false});g.stroke();
+ if(c.id==='trace')for(const m of marks){const x=m*w/(data.length-1);g.fillStyle='#ffd278';g.fillRect(x,0,2,h)}
+}
+function trace(){
+ const len=Number($('span').value)*500,data=(paused||wave).slice(-len);
+ plot($('trace'),Array(len-data.length).fill(null).concat(data),'#80f6c9',true,true);
+ text('cursor',marks.length===2?'Interval '+Math.abs(marks[1]-marks[0])*2+' ms':marks.length?'Select a second point':paused?'Frozen trace · Metrics continue':'Select two points to measure time')
+}
+function freeze(on){paused=on&&wave.length?wave.slice():null;marks=[];text('freeze',paused?'Resume':'Freeze');trace()}
+$('trace').onclick=e=>{if(!wave.length)return;if(!paused)freeze(true);const n=Number($('span').value)*500,m=Math.round((n-1)*e.offsetX/$('trace').clientWidth);if(m<n-paused.length)return;if(marks.length===2)marks=[];marks.push(m);trace()};
+$('freeze').onclick=()=>freeze(!paused);$('span').onchange=()=>{marks=[];trace()};
+$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('trace').parentNode.requestFullscreen()}catch{toast('Fullscreen is unavailable here.')}};
+document.onfullscreenchange=()=>{text('full',document.fullscreenElement?'Exit':'Expand');trace()};
+function classification(w){return w.length<1500?'waiting':predict(vector(w))}
+function result(w){const k=classification(w);return labels[k]||(k==='waiting'?'Collecting':'Uncertain')}
+function series(list,key){return list.flatMap((f,i)=>i&&f.seq-list[i-1].seq>100?[null,f[key]]:[f[key]])}
+function row(k,v){return '<tr><td>'+k+'</td><td>'+v+'</td></tr>'}
+function render(){
+ const f=frames.at(-1);
+ text('state',!f?(stale?'Signal unavailable':'Starting'):(source==='Browser'?'Generated locally':'Board connected')+' · Synthetic only');
+ text('badge','● '+(mode==='board'?'PB-Bench':labels[kind]+' demo'));
+ if(page==='monitor'){
+ keys.forEach((k,i)=>{text('v'+i,f?f[k].toFixed(i===2?0:1):'—');plot($('s'+i),series(frames,k),['#16ab87','#6596dc','#d59536'][i])});
+ if(!paused)trace();
+ text('sample',f?'Sample #'+f.seq+' · '+(paused?'Trace held':'Updating'):'No current frame');
+ text('buffer',frames.length+' / 120 frames');
+ text('classify',result(wave));text('explain',descriptions[classification(wave)]|| (wave.length<1500?'Needs a complete three-second window.':'No clear match in the training examples.'));
+ $('copy').hidden=mode!=='demo';text('compareHint',mode==='demo'?'Practice matching a generated frame before testing the TFT.':'Enter all four values from one TFT frame. The board sends no acknowledgement.');
+ }
+ if(page==='analysis'){
+ $('stats').innerHTML=keys.map((k,i)=>{const a=frames.map(t=>t[k]);return '<article><small>Mean '+units[i]+'</small><div class="num">'+(f?average(frames,k).toFixed(1):'—')+'</div><small>'+(f?Math.min(...a)+' – '+Math.max(...a):'Waiting')+'</small></article>'}).join('');
+ plot($('trend'),series(frames,$('channel').value),'#17ae87',false,true);
+ text('trendNote',frames.length+' frames in order · '+gaps(frames)+' missing · gaps break the line');
+ $('features').innerHTML='<table>'+row('Window',result(wave))+row('Range',wave.length?Math.max(...wave)-Math.min(...wave)+' counts':'—')+row('Samples',wave.length)+row('Sampling interval','2 ms')+'</table>';
+ }
+ if(page==='network')$('diag').innerHTML='<table>'+row('Source',source)+row('Last round trip',mode==='board'&&f?lag+' ms':'—')+row('Frame rate target','5 Hz')+row('Missing in buffer',gaps(frames))+row('Newest sample',f?'#'+f.seq:'—')+row('Local bridge',bridge?'Available':'Offline edition')+'</table>';
+}
+$('evaluation').innerHTML='<table>'+row('Model','5 nearest neighbours')+row('Training windows',fit.length)+row('Synthetic holdout',hits+' / '+held.length+' correct')+'</table><p>Uses amplitude range, average sample change and time near the highest value. Training and test sets use different seeds from one generator. These scores do not measure clinical accuracy.</p>';
+$('channel').onchange=render;window.addEventListener('resize',render);
+function clearData(){frames=[];wave=[];lastAt=0;paused=null;marks=[];text('freeze','Freeze');text('match','');$('compare').reset();render()}
+function accept(f){
+ if(!valid(f)||!validWave(f.wave))return;
+ const prev=frames.at(-1);if(prev&&prev.seq===f.seq)return;if(prev&&prev.seq>f.seq)clearData();
+ const {seq,bpm,rr,quality}=f;frames.push({seq,bpm,rr,quality});if(frames.length>120)frames.shift();
+ wave=f.wave;lastAt=now();stale=false;render()
+}
+function runDemo(){
+ clearTimeout(timer);version++;mode='demo';source='Browser';kind=$('pattern').value;stale=false;clearData();started=now();
+ const tick=()=>{accept(synth(1500+100*Math.floor((now()-started)/200),kind));timer=setTimeout(tick,100)};tick()
+}
+async function boardRequest(path,address){
+ const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip:address}),signal:AbortSignal.timeout(3500)});
+ if(!r.ok)throw Error('Board unavailable');return r.json()
+}
+async function poll(id){
+ if(id!==version)return;
+ try{const t=now(),f=await boardRequest('read',ip);if(id!==version)return;lag=Math.round(now()-t);accept(f)}catch{}
+ if(id===version)timer=setTimeout(()=>poll(id),150)
+}
+setInterval(()=>{if(mode==='board'&&lastAt&&now()-lastAt>2000){stale=true;clearData()}},250);
+function showSource(){text('message','');$('mode').value=mode;modeView();$('modal').showModal()}
+function modeView(){
+ const b=$('mode').value==='board';$('patternLabel').hidden=b;$('boardFields').hidden=!b;$('apply').disabled=b&&!bridge;
+ text('tip',bridge?'Use the numeric PB-Bench address on your private network. The TFT key belongs in your Wi-Fi settings.':'Run Open-Studio.bat from the project for Wi-Fi access. This copy supports offline simulation and saved snapshots.')
+}
+$('source').onclick=$('choose').onclick=showSource;$('mode').onchange=modeView;$('close').onclick=()=>$('modal').close();
+$('connect').onsubmit=async e=>{
+ e.preventDefault();
+ if($('mode').value==='demo')runDemo();
+ else{
+  if(!bridge)return;
+  const addr=$('ip').value.trim();text('message','Checking simulator…');$('apply').disabled=true;
+  try{const t=now(),f=await boardRequest('pair',addr);
+   if(!$('modal').open)return;
+   clearTimeout(timer);version++;mode='board';ip=addr;source='PB-Bench';lag=Math.round(now()-t);clearData();accept(f);poll(version);
+  }catch{text('message','No simulator response. Check the address, Wi-Fi and hotspot isolation.');return}
+  finally{$('apply').disabled=false}
+ }
+ $('modal').close();go('monitor')
+};
+$('setup').onclick=()=>$('instructions').hidden=!$('instructions').hidden;
+$('copy').onclick=()=>{const f=frames.at(-1);if(f)for(const k of ['seq',...keys])$('compare').elements[k].value=f[k]};
+$('compare').onsubmit=e=>{e.preventDefault();const d=new FormData(e.target);text('match',compare(frames,Number(d.get('seq')),keys.map(k=>Number(d.get(k)))))};
+$('details').onclick=()=>go('analysis');$('reportBtn').onclick=()=>go('report');
+function addSnapshot(s){
+ if(saved.length>=50)return toast('Export and remove a snapshot before saving more.');
+ saved.unshift(cleanSnapshot(s));if(persist('saved',saved))toast('Snapshot saved in this browser')
+}
+$('save').onclick=()=>{if(!frames.length)return toast('No frame available.');addSnapshot(snapshot())};
+function download(s,ext){
+ const data=ext==='json'?JSON.stringify(s):['synthetic_sample_id,bpm,rr_ms,test_quality_percent',...s.frames.map(f=>[f.seq,f.bpm,f.rr,f.quality].join(','))].join('\r\n');
+ const a=document.createElement('a');a.download='PulseBridge-synthetic-'+s.date+'.'+ext;
+ a.href=URL.createObjectURL(new Blob([data],{type:ext==='json'?'application/json':'text/csv'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+function library(){
+ $('rows').innerHTML=saved.length?'<table><tr><th>Saved</th><th>Source</th><th>Rate</th><th>Actions</th></tr>'+saved.map((s,i)=>'<tr><td>'+date(s.date)+'</td><td>'+s.source+'</td><td>'+s.frames.at(-1).bpm+'</td><td class="compact">'+['Open','JSON','CSV','Delete'].map(k=>'<button data-i="'+i+'">'+k+'</button>').join(' ')+'</td></tr>').join('')+'</table>':'<p>Save your first snapshot from the monitor.</p>';
+ for(const id of ['a','b'])$(id).innerHTML=saved.map((s,i)=>'<option value="'+i+'">'+(i+1)+' · '+date(s.date)+'</option>').join('');
+ if(saved.length>1)$('b').value='1';difference()
+}
+$('rows').onclick=e=>{const i=Number(e.target.dataset.i),s=saved[i];if(!s)return;
+ const action=e.target.textContent;
+ if(action==='Open')go('report',s);else if(action==='Delete'){if(confirm('Delete this local snapshot?')){saved.splice(i,1);persist('saved',saved);library()}}else download(s,action.toLowerCase())
+};
+function difference(){
+ const a=saved[$('a').value],b=saved[$('b').value];if(!a||!b||a===b)return text('difference','Choose two different snapshots.');
+ $('difference').innerHTML='<table><tr><th>Average</th><th>A</th><th>B</th><th>B − A</th></tr>'+keys.map((k,i)=>{const x=average(a.frames,k),y=average(b.frames,k);return '<tr><td>'+names[i]+'</td><td>'+x.toFixed(1)+'</td><td>'+y.toFixed(1)+'</td><td>'+(y-x).toFixed(1)+'</td></tr>'}).join('')+'</table>'
+}
+$('a').onchange=$('b').onchange=difference;
+$('loadFile').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;e.target.value='';try{if(f.size>180000)throw Error();addSnapshot(JSON.parse(await f.text()));library()}catch{toast('Select a valid Studio snapshot JSON under 180 KB.')}};
+function report(){
+ const s=current,fs=s.frames,f=fs.at(-1);
+ $('report').innerHTML='<div class="bar"><div><div class="cap">PulseBridge Studio · Simulation only</div><h2>Signal quality report</h2><p>'+date(s.date)+' · '+s.source+' · Sample #'+f.seq+'</p></div><div class="flex"><button id="csv">CSV</button><button id="json">JSON</button><button id="print" class="primary">Print / Save PDF</button></div></div>'+
+ '<article><h2>Generated waveform</h2><canvas id="paper"></canvas><small>'+s.wave.length+' samples · '+(s.wave.length/500).toFixed(1)+' s · 500 Hz</small></article><article><h2>Measurement summary</h2><div class="scroll"><table><tr><th>Metric</th><th>Last</th><th>Mean</th><th>Range</th></tr>'+keys.map((k,i)=>{const a=fs.map(v=>v[k]);return '<tr><td>'+names[i]+' ('+units[i]+')</td><td>'+f[k]+'</td><td>'+average(fs,k).toFixed(1)+'</td><td>'+Math.min(...a)+' – '+Math.max(...a)+'</td></tr>'}).join('')+'</table></div><p>'+fs.length+' observed frames · '+gaps(fs)+' missing frame IDs in the captured range.</p></article><article><h2>Local classification · '+result(s.wave)+'</h2><p>'+(descriptions[classification(s.wave)]||'No reliable classification for this window.')+'</p><p>The classifier uses synthetic training examples only. The test quality value is supplied by the generator. This report cannot establish a medical condition or recommend treatment.</p></article>';
+ plot($('paper'),s.wave,'#0c9e7d',false,true);
+ $('csv').onclick=()=>download(s,'csv');$('json').onclick=()=>download(s,'json');$('print').onclick=()=>window.print();
+}
+function entries(){
+ $('entries').replaceChildren();
+ if(!journal.length)return text('entries','No entries yet.');
+ for(const [i,e] of journal.entries()){
+ const p=document.createElement('p'),btn=document.createElement('button');
+ p.textContent=[e.day,e.sleep&&e.sleep+' h sleep',e.active&&e.active+' min activity',e.water&&e.water+' mL',e.note].filter(Boolean).join(' · ');btn.textContent='Remove';
+ btn.onclick=()=>{if(confirm('Remove this entry?')){journal.splice(i,1);persist('journal',journal);entries()}};
+ $('entries').append(p,btn)}
+}
+function today(){const d=new Date();return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
+$('entry').elements.day.value=today();
+$('entry').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(!d.sleep&&!d.water&&!d.note&&!d.active)return toast('Add at least one observation.');journal.unshift(d);persist('journal',journal);entries();e.target.reset();e.target.elements.day.value=today()};
+$('erase').onclick=()=>{if(confirm('Delete all Studio snapshots and wellness entries from this browser?')){saved=[];journal=[];current=null;$('report').replaceChildren();persist('saved',saved);persist('journal',journal);library();entries();toast('Local entries cleared')}};
+runDemo();go('monitor')
+</script></body></html>

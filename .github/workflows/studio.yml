@@ -1,0 +1,37 @@
+name: Studio checks
+on:
+  push:
+    paths: ['studio/**', 'Open-Studio.bat', '.github/workflows/studio.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python studio/test_bridge.py
+      - run: |
+          pip install playwright
+          python -m playwright install chromium --only-shell
+      - run: cd studio && python test_ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Studio-preview
+          path: |
+            studio/*.png
+            studio/sample.pdf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PulseBridge-Studio
+          path: |
+            studio/PulseBridge-Studio.html
+            studio/serve.py
+            Open-Studio.bat
