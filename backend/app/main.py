@@ -504,7 +504,12 @@ async def ai_chat(request: ChatRequest) -> dict:
                 "device_context": {}, "graph_samples": [], "graph_sample_rate_hz": 500}
     clock = local_clock()
     topic = guide.classify(request.message)
-    hint = guide.explain(request.message, request.language, clock)
+    from .ai import support
+    direct = support.answer(request.message) if request.language == "English" else ""
+    hint = direct or guide.explain(request.message, request.language, clock)
+    if direct and not request.include_device and not request.previous:
+        return {"text": direct, "engine": "Built-in guide",
+                "device_context": {}, "graph_samples": [], "graph_sample_rate_hz": 500}
     if request.guide_only or (not request.include_device and (topic == 'clock' or (topic == 'demo' and request.style == 'simple'))):
         return {"text": hint or guide.fallback(request.language), "engine": "Built-in guide",
                 "device_context": {}, "graph_samples": [], "graph_sample_rate_hz": 500}
@@ -636,7 +641,7 @@ async def ai_chat(request: ChatRequest) -> dict:
                 "device_context": compact,
             }, ensure_ascii=False)
             text = await asyncio.wait_for(asyncio.to_thread(
-                get_provider().complete, instructions, user_input), timeout=80)
+                get_provider().complete, instructions, user_input), timeout=18)
             engine = "AI response"
         except (asyncio.TimeoutError, AIProviderError):
             pass
